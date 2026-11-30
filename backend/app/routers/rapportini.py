@@ -153,6 +153,28 @@ def _num_o_none(v):
         return None
 
 
+def _anno_giusto(data_str, oggi=None):
+    """L'IA non sa che anno è: "rapportino del 28 novembre" diventava 28/11/2024.
+    Chi detta dice solo giorno e mese, quindi si tiene giorno/mese e si prende l'anno
+    che rende la data la più vicina a oggi senza finire nel futuro (tolleranza 1 giorno):
+    a gennaio "30 dicembre" resta l'anno prima."""
+    if not data_str:
+        return data_str
+    try:
+        d = date_today.fromisoformat(str(data_str)[:10])
+    except ValueError:
+        return None
+    oggi = oggi or date_today.today()
+    for anno in (oggi.year, oggi.year - 1):
+        try:
+            cand = d.replace(year=anno)
+        except ValueError:   # 29 febbraio in un anno non bisestile
+            continue
+        if (cand - oggi).days <= 1:
+            return cand.isoformat()
+    return d.isoformat()
+
+
 def _segmenta_giornata(testo: str, cantieri_nomi: list) -> dict:
     """Fase 1: spezza la giornata in blocchi (luogo / fascia oraria) e legge la durata
     di ognuno. Fail-open a un blocco unico con tutto il testo."""
@@ -179,7 +201,7 @@ def _segmenta_giornata(testo: str, cantieri_nomi: list) -> dict:
             })
         if not segs:
             return unico
-        return {"data_lavoro": out.get("data_lavoro"), "segmenti": segs}
+        return {"data_lavoro": _anno_giusto(out.get("data_lavoro")), "segmenti": segs}
     except Exception:
         logger.exception("[segmenta_giornata] fallback a blocco unico")
         return unico
@@ -235,7 +257,7 @@ def _estrai_dati(testo: str, cantieri_nomi: list) -> dict:
     dati = {**campi0,
             "cantiere": s0.get("cantiere"),
             "testo": (s0.get("testo") or testo),
-            "data_lavoro": seg_out.get("data_lavoro"),
+            "data_lavoro": _anno_giusto(seg_out.get("data_lavoro")),
             "altri_cantieri": [
                 {"cantiere": s.get("cantiere"), "testo": s.get("testo"),
                  "ore": c.get("ore"), "lavorazioni": c.get("lavorazioni") or [],
@@ -629,11 +651,12 @@ _RUOLI_OPERATIVI_MATCH = ("operativo", "artigiano", "capo_cantiere", "capo_canti
 
 def _cantieri_per_match(db: Session) -> list:
     """Cantieri candidati per l'abbinamento del nome (dettato nel rapportino). Esclude
-    solo quelli chiusi/annullati. `stato` in produzione può essere enum nativo Postgres:
+    quelli chiusi/annullati e le opportunità (stato 'preventivo': il cliente non ha ancora
+    accettato, lì non si lavora). `stato` in produzione può essere enum nativo Postgres:
     il cast a testo evita 'invalid input value for enum' con valori non-label come 'attivo'."""
     from sqlalchemy import String as _Str
     return db.query(Cantiere).filter(
-        Cantiere.stato.cast(_Str).notin_(["completato", "annullato"])
+        Cantiere.stato.cast(_Str).notin_(["completato", "annullato", "preventivo"])
     ).all()
 
 
