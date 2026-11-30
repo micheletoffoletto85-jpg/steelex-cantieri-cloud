@@ -33,10 +33,16 @@ const TIPI_LIBERI = {
 }
 const isLibera = ass => ass?.tipo && ass.tipo !== 'cantiere'
 const coloreAss = ass => !ass ? null : (isLibera(ass) ? (TIPI_LIBERI[ass.tipo]?.colore || '#475569') : getColore(ass.cantiere_id))
+// "Altro" con una descrizione: si mostra la dicitura scritta al posto della parola "Altro"
+const testoAltro = ass => (ass?.tipo === 'altro' && ass.lavorazione?.trim()) || ''
 const siglaAss = ass => isLibera(ass)
-  ? (TIPI_LIBERI[ass.tipo]?.sigla || 'ALT')
+  ? (testoAltro(ass)
+      ? (testoAltro(ass).replace(/[^\p{L}\p{N}]+/gu, '').slice(0, 3) || 'ALT').toUpperCase()
+      : (TIPI_LIBERI[ass.tipo]?.sigla || 'ALT'))
   : (ass?.cantiere_nome ? ass.cantiere_nome.slice(0,3).toUpperCase() : null)
-const labelAss = ass => isLibera(ass) ? (TIPI_LIBERI[ass.tipo]?.label || 'Altro') : (ass?.cantiere_nome || '')
+const labelAss = ass => isLibera(ass) ? (testoAltro(ass) || TIPI_LIBERI[ass.tipo]?.label || 'Altro') : (ass?.cantiere_nome || '')
+// Dettaglio da accodare all'etichetta (vuoto se è già diventato l'etichetta stessa)
+const dettaglioAss = ass => (!ass || testoAltro(ass)) ? '' : (ass.lavorazione || '')
 
 function ck(tipo, id, data, turno) { return `${tipo}__${id}__${data}__${turno}` }
 function parseKey(k) { const [tipo, id, data, turno] = k.split('__'); return { tipo, id: parseInt(id), data, turno } }
@@ -249,7 +255,7 @@ function GrigliaDesktop({ operatori, giorni, assMap, cantieri, onSalva, canWrite
           onPointerDown={canWrite ? e => { e.preventDefault(); startDrag(op, dataStr, turno) } : undefined}>
           {!isEmpty ? (
             <div className="w-full h-full flex items-center justify-center cursor-pointer"
-              title={`${labelAss(ass)}${ass?.lavorazione?' — '+ass.lavorazione:''}`}>
+              title={`${labelAss(ass)}${dettaglioAss(ass) ? ' — ' + dettaglioAss(ass) : ''}`}>
               {siglaAss(ass) && (
                 <span className="text-white font-black pointer-events-none leading-none"
                   style={{ fontSize: 8, textShadow: '0 1px 2px rgba(0,0,0,0.25)' }}>
