@@ -1,6 +1,6 @@
 {
   "since_id_steelex": 48,
-  "since_id_fr": 323,
+  "since_id_fr": 327,
   "deleted_id_steelex": 43,
   "deleted_id_fr": 169,
   "pending": {
@@ -1748,6 +1748,50 @@
       {
         "id": 323,
         "creato_il": "2026-11-30T12:09:16.440441+00:00",
+        "ruolo": "commerciale",
+        "endpoint": "/cantieri/42/fasi",
+        "metodo": "GET",
+        "status_code": 403,
+        "messaggio": "Accesso negato al cantiere",
+        "url_pagina": "/cantieri/42",
+        "dettagli": "{\"detail\":\"Accesso negato al cantiere\"}"
+      },
+      {
+        "id": 324,
+        "creato_il": "2026-11-30T15:23:45.597848+00:00",
+        "ruolo": "commerciale",
+        "endpoint": "/cantieri/42/fasi",
+        "metodo": "GET",
+        "status_code": 403,
+        "messaggio": "Accesso negato al cantiere",
+        "url_pagina": "/cantieri/42",
+        "dettagli": "{\"detail\":\"Accesso negato al cantiere\"}"
+      },
+      {
+        "id": 325,
+        "creato_il": "2026-11-30T15:23:46.878682+00:00",
+        "ruolo": "commerciale",
+        "endpoint": "/cantieri/42/fasi",
+        "metodo": "GET",
+        "status_code": 403,
+        "messaggio": "Accesso negato al cantiere",
+        "url_pagina": "/cantieri/42",
+        "dettagli": "{\"detail\":\"Accesso negato al cantiere\"}"
+      },
+      {
+        "id": 326,
+        "creato_il": "2026-11-30T15:24:05.567596+00:00",
+        "ruolo": "commerciale",
+        "endpoint": "/cantieri/42/fasi",
+        "metodo": "GET",
+        "status_code": 403,
+        "messaggio": "Accesso negato al cantiere",
+        "url_pagina": "/cantieri/42",
+        "dettagli": "{\"detail\":\"Accesso negato al cantiere\"}"
+      },
+      {
+        "id": 327,
+        "creato_il": "2026-11-30T15:24:06.889621+00:00",
         "ruolo": "commerciale",
         "endpoint": "/cantieri/42/fasi",
         "metodo": "GET",
