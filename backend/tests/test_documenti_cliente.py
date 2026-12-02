@@ -90,8 +90,24 @@ def test_cliente_vede_solo_condivisi(ambiente):
     assert _nomi(c, cid) == ["Contratto"]
 
 
-def test_team_cliente_senza_altri_clienti(ambiente):
-    c, ids, _ = ambiente
-    r = c.get(f"/cantieri/{ids['cantiere']}/team")
-    assert r.status_code == 200, r.text
-    assert [m["ruolo"] for m in r.json()] == ["artigiano"]
+def test_team_cliente_solo_contatti_scelti(ambiente):
+    """Il cliente vede solo i membri scelti come contatti utili (mai gli altri clienti)."""
+    c, ids, stato = ambiente
+    cid = ids["cantiere"]
+    assert c.get(f"/cantieri/{cid}/team").json() == []
+    # il cliente non può scegliersi i contatti
+    assert c.patch(f"/cantieri/{cid}/artigiani/{ids['artigiano']}", json={"contatto_cliente": True}).status_code == 403
+    stato["utente"] = ids["admin"]
+    # l'admin può aggiungere se stesso al team e mostrarsi al cliente
+    assert c.post(f"/cantieri/{cid}/artigiani", json={"utente_id": ids["admin"]}).status_code == 201
+    assert ids["admin"] in [u["id"] for u in c.get("/cantieri/utenti/artigiani").json()]
+    for uid in (ids["artigiano"], ids["admin"]):
+        assert c.patch(f"/cantieri/{cid}/artigiani/{uid}", json={"contatto_cliente": True}).status_code == 200
+    assert sorted(c.get(f"/cantieri/{cid}/contatti-cliente").json()) == sorted([ids["artigiano"], ids["admin"]])
+    stato["utente"] = ids["cliente"]
+    team = c.get(f"/cantieri/{cid}/team").json()
+    assert sorted(m["ruolo"] for m in team) == ["admin", "artigiano"]
+    stato["utente"] = ids["admin"]
+    c.patch(f"/cantieri/{cid}/artigiani/{ids['artigiano']}", json={"contatto_cliente": False})
+    stato["utente"] = ids["cliente"]
+    assert [m["ruolo"] for m in c.get(f"/cantieri/{cid}/team").json()] == ["admin"]

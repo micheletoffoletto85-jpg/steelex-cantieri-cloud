@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
-import { ArrowLeft, Edit2, Save, X, MapPin, Calendar, Euro, BookOpen, Plus, Trash2, Camera, CheckCircle2, Mic, MicOff, Loader2, Languages, Map, Upload, FileText, FileImage, FileSpreadsheet, FileArchive, PencilRuler, AlertTriangle, Wrench, BarChart2, Users, UserPlus, UserMinus, FolderOpen, ClipboardCheck, Clock, Download, ThumbsUp, ThumbsDown, MessageSquare, CheckCheck, AlertCircle, HardHat, Minus, Pen, Type, Eraser, RotateCcw, Images, ChevronLeft, ChevronRight, Eye, EyeOff, ChevronUp, ChevronDown, Check, Flag } from 'lucide-react'
+import { ArrowLeft, Edit2, Save, X, MapPin, Calendar, Euro, BookOpen, Plus, Trash2, Camera, CheckCircle2, Mic, MicOff, Loader2, Languages, Map, Upload, FileText, FileImage, FileSpreadsheet, FileArchive, PencilRuler, AlertTriangle, Wrench, BarChart2, Users, UserPlus, UserMinus, FolderOpen, ClipboardCheck, Clock, Download, ThumbsUp, ThumbsDown, MessageSquare, CheckCheck, AlertCircle, HardHat, Minus, Pen, Type, Eraser, RotateCcw, Images, ChevronLeft, ChevronRight, Eye, EyeOff, ChevronUp, ChevronDown, Check, Flag, Phone } from 'lucide-react'
 import EconomiaTab from './EconomiaTab'
 import ChiusuraTab from './ChiusuraTab'
 import MisureTab from './MisureTab'
@@ -2351,6 +2351,23 @@ function TeamTab({ cantiereId, utente }) {
     { onSuccess: () => { qc.invalidateQueries(['artigiani', cantiereId]); qc.invalidateQueries(['team-rubrica', cantiereId]); setSelezionato(''); toast.success('Utente assegnato') } }
   )
 
+  // Contatti utili per il cliente: solo i membri scelti qui
+  const { data: contattiCliente = [] } = useQuery(
+    ['contatti-cliente', cantiereId],
+    () => api.get(`/cantieri/${cantiereId}/contatti-cliente`).then(r => r.data),
+    { enabled: isAdmin }
+  )
+  const cambiaContatto = useMutation(
+    ({ uid, on }) => api.patch(`/cantieri/${cantiereId}/artigiani/${uid}`, { contatto_cliente: on }),
+    {
+      onSuccess: (_, v) => {
+        qc.invalidateQueries(['contatti-cliente', cantiereId])
+        toast.success(v.on ? 'Numero visibile al cliente' : 'Numero nascosto al cliente')
+      },
+      onError: () => toast.error('Non è stato possibile salvare'),
+    }
+  )
+
   const rimuovi = useMutation(
     (uid) => api.delete(`/cantieri/${cantiereId}/artigiani/${uid}`),
     { onSuccess: () => { qc.invalidateQueries(['artigiani', cantiereId]); qc.invalidateQueries(['team-rubrica', cantiereId]); toast.success('Rimosso') } }
@@ -2472,6 +2489,16 @@ function TeamTab({ cantiereId, utente }) {
                     </div>
                   )}
                 </div>
+                {isAdmin && a.ruolo !== 'cliente' && (() => {
+                  const on = contattiCliente.includes(a.id)
+                  return (
+                    <button onClick={() => cambiaContatto.mutate({ uid: a.id, on: !on })}
+                      className={`flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg flex-shrink-0 ${on ? 'bg-steelex-orange text-white' : 'bg-gray-100 text-gray-400 hover:text-gray-600'}`}
+                      title={on ? 'Il cliente vede telefono ed email — tocca per nascondere' : 'Tocca per mostrare telefono ed email al cliente'}>
+                      <Phone size={13} /> {on ? 'Visibile al cliente' : 'Nascosto'}
+                    </button>
+                  )
+                })()}
                 {isAdmin && (
                   <button onClick={() => rimuovi.mutate(a.id)}
                     className="text-red-400 hover:text-red-600 p-1 flex-shrink-0" title="Rimuovi">

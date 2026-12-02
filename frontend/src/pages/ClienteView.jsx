@@ -479,6 +479,9 @@ export default function ClienteView({ cantiere }) {
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-gray-800 truncate">{m.nome} {m.cognome}</p>
                   <p className="text-xs text-gray-400">{RUOLO_LABEL_CONTATTO[m.ruolo] || m.tipo_professione || m.ruolo}</p>
+                  {/* telefono ed email scritti per esteso (si possono anche copiare) */}
+                  {m.telefono && <a href={`tel:${m.telefono}`} className="block text-xs text-gray-600 truncate">{m.telefono}</a>}
+                  {m.email && <a href={`mailto:${m.email}`} className="block text-xs text-gray-600 truncate">{m.email}</a>}
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   {m.telefono && (

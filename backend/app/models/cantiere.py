@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Enum, ForeignKey, Text, Table
+from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Enum, ForeignKey, Text, Table, Boolean
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import enum
@@ -10,6 +10,8 @@ cantiere_artigiani = Table(
     Base.metadata,
     Column("cantiere_id", Integer, ForeignKey("cantieri.id", ondelete="CASCADE"), primary_key=True),
     Column("utente_id", Integer, ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True),
+    # True = il cliente vede nome, telefono ed email di questo membro nei "Contatti utili"
+    Column("contatto_cliente", Boolean, nullable=False, default=False, server_default="false"),
 )
 
 class StatoCantiere(str, enum.Enum):
