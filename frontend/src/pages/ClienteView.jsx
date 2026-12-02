@@ -8,6 +8,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useQuery } from 'react-query'
 import { MapPin, Map, FileText, Calendar, Mic, ChevronDown, ChevronRight, ChevronLeft, CheckCircle2, Clock, AlertTriangle, PauseCircle, Users, Phone, Mail, Download, Camera, X, Receipt } from 'lucide-react'
 import Miniatura from '../components/Miniatura'
+import Avatar from '../components/Avatar'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
 import dayjs from 'dayjs'
@@ -476,9 +477,10 @@ export default function ClienteView({ cantiere }) {
           <div className="space-y-2">
             {team.filter(m => m.ruolo !== 'cliente').map((m, i) => (
               <div key={i} className="flex items-center justify-between gap-2 py-1.5 border-b border-gray-50 last:border-0">
-                <div className="min-w-0">
+                <Avatar utente={m} size={40} />
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-gray-800 truncate">{m.nome} {m.cognome}</p>
-                  <p className="text-xs text-gray-400">{RUOLO_LABEL_CONTATTO[m.ruolo] || m.tipo_professione || m.ruolo}</p>
+                  <p className="text-xs text-gray-400">{m.qualifica || RUOLO_LABEL_CONTATTO[m.ruolo] || m.tipo_professione || m.ruolo}</p>
                   {/* telefono ed email scritti per esteso (si possono anche copiare) */}
                   {m.telefono && <a href={`tel:${m.telefono}`} className="block text-xs text-gray-600 truncate">{m.telefono}</a>}
                   {m.email && <a href={`mailto:${m.email}`} className="block text-xs text-gray-600 truncate">{m.email}</a>}

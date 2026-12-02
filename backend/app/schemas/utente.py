@@ -24,6 +24,8 @@ class UtenteBase(BaseModel):
     ruolo: str = "capo_cantiere"
     tipo_professione: Optional[str] = None
     costo_orario: Optional[float] = None
+    qualifica: Optional[str] = None
+    foto_url: Optional[str] = None
 
     @field_validator("ruolo")
     @classmethod
@@ -61,6 +63,7 @@ class UtenteUpdate(BaseModel):
     attivo: Optional[bool] = None
     password: Optional[str] = None
     tipo_professione: Optional[str] = None
+    qualifica: Optional[str] = None
     costo_orario: Optional[float] = None
 
     @field_validator("ruolo")
@@ -92,6 +95,9 @@ class UtenteOut(UtenteBase):
 
 class UtenteProfiloUpdate(BaseModel):
     lingua_preferita: Optional[str] = None
+    # dati che ognuno può aggiornare da "Il mio account"
+    telefono: Optional[str] = None
+    qualifica: Optional[str] = None
 
 class LoginRequest(BaseModel):
     email: str

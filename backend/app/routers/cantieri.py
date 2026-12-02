@@ -141,6 +141,8 @@ class UtenteBase(BaseModel):
     telefono: Optional[str] = None
     ruolo: str
     tipo_professione: Optional[str] = None
+    qualifica: Optional[str] = None
+    foto_url: Optional[str] = None
     class Config:
         from_attributes = True
 

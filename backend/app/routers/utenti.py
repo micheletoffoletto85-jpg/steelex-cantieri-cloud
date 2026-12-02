@@ -48,7 +48,7 @@ def aggiorna_utente(utente_id: int, data: UtenteUpdate, db: Session = Depends(ge
     # mode='json' garantisce stringhe pure (non oggetti enum) — compatibile col tipo nativo PostgreSQL
     update_data = data.model_dump(mode='json', exclude_none=True)
     # professione e costo orario si possono anche svuotare (null esplicito dal form)
-    for campo in ("tipo_professione", "costo_orario", "telefono"):
+    for campo in ("tipo_professione", "costo_orario", "telefono", "qualifica"):
         if campo in data.model_fields_set and getattr(data, campo) is None:
             update_data[campo] = None
     if "password" in update_data:
