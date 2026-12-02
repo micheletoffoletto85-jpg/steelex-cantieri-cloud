@@ -164,7 +164,7 @@ export default function UtentiPage() {
 
   const apriModifica = (u) => {
     setEditando(u)
-    setEditForm({ nome: u.nome, cognome: u.cognome, email: (u.email || '').trim(), telefono: u.telefono || '', ruolo: u.ruolo, password: '', tipo_professione: u.tipo_professione || '', costo_orario: u.costo_orario ?? '' })
+    setEditForm({ nome: u.nome, cognome: u.cognome, qualifica: u.qualifica || '', email: (u.email || '').trim(), telefono: u.telefono || '', ruolo: u.ruolo, password: '', tipo_professione: u.tipo_professione || '', costo_orario: u.costo_orario ?? '' })
   }
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
@@ -175,6 +175,7 @@ export default function UtentiPage() {
     if (!payload.password?.trim()) delete payload.password
     if (!payload.email?.trim()) delete payload.email
     if (!payload.tipo_professione) payload.tipo_professione = null
+    payload.qualifica = (payload.qualifica || '').trim() || null
     payload.costo_orario = payload.costo_orario === '' || payload.costo_orario == null ? null : parseFloat(payload.costo_orario)
     updateMutation.mutate({ id: editando.id, data: payload })
   }
@@ -269,6 +270,10 @@ export default function UtentiPage() {
           <div>
             <label className="text-xs text-gray-500 mb-1 block">Email (per entrare nell'app)</label>
             <input className="input-field" type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Email *" value={editForm.email} onChange={e => setE('email', e.target.value)} />
+          </div>
+          <div>
+            <label className="text-xs text-gray-500 mb-1 block">Qualifica (vista dal cliente nei contatti utili; se vuota vale il ruolo)</label>
+            <input className="input-field" placeholder="es. Titolare, Direttore tecnico…" maxLength={80} value={editForm.qualifica || ''} onChange={e => setE('qualifica', e.target.value)} />
           </div>
           <input className="input-field" type="tel" placeholder="Telefono" value={editForm.telefono} onChange={e => setE('telefono', e.target.value)} />
           <div className="space-y-2">

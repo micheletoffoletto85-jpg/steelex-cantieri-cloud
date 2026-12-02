@@ -1,8 +1,10 @@
+import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
-import { Bell, BellOff, UserCog } from 'lucide-react'
+import { Bell, BellOff, UserCog, Camera, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
+import Avatar from '../components/Avatar'
 
 // Pagina "Il mio account": ognuno sceglie quali notifiche ricevere.
 // Default tutte attive; spegnere una categoria vale sia per il campanello in app sia per le push.
@@ -36,6 +38,8 @@ export default function AccountPage() {
           <p className="text-sm text-gray-500">{utente?.nome} {utente?.cognome} · {utente?.email}</p>
         </div>
       </div>
+
+      <ProfiloCard />
 
       <div className="card space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -74,6 +78,83 @@ export default function AccountPage() {
         )}
         <p className="text-xs text-gray-400">Le notifiche ricevute dipendono anche dal tuo ruolo: qui puoi solo spegnere quelle che non ti servono.</p>
       </div>
+    </div>
+  )
+}
+
+
+const RUOLO_LABEL = {
+  admin: 'Admin', capo_cantiere: 'Capo cantiere', capo_cantiere_sub: 'Capo cantiere', direzione_lavori: 'Direzione lavori',
+  architetto: 'Architetto', responsabile_sicurezza: 'Resp. sicurezza', amministrazione: 'Amministrazione',
+  artigiano: 'Artigiano', operativo: 'Operativo', fornitore: 'Fornitore', cliente: 'Cliente', commerciale: 'Commerciale',
+}
+
+// Il mio profilo: foto, telefono e qualifica (la qualifica è quella che vede il cliente nei contatti utili)
+function ProfiloCard() {
+  const { utente, aggiornaUtente } = useAuth()
+  const [telefono, setTelefono] = useState(utente?.telefono || '')
+  const [qualifica, setQualifica] = useState(utente?.qualifica || '')
+  const [salvo, setSalvo] = useState(false)
+  const [carico, setCarico] = useState(false)
+  const fileRef = useRef()
+  const etichettaRuolo = RUOLO_LABEL[utente?.ruolo] || utente?.ruolo || ''
+  const cambiato = (telefono || '') !== (utente?.telefono || '') || (qualifica || '') !== (utente?.qualifica || '')
+
+  const salva = async () => {
+    setSalvo(true)
+    try { await aggiornaUtente({ telefono, qualifica }); toast.success('Profilo aggiornato') }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Salvataggio non riuscito') }
+    finally { setSalvo(false) }
+  }
+  const caricaFoto = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = ''
+    if (!f) return
+    setCarico(true)
+    try {
+      const fd = new FormData(); fd.append('file', f)
+      await api.post('/auth/me/foto', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+      await aggiornaUtente({})
+      toast.success('Foto profilo aggiornata')
+    } catch (err) { toast.error(err?.response?.data?.detail || 'Caricamento non riuscito') }
+    finally { setCarico(false) }
+  }
+  const togliFoto = async () => {
+    if (!confirm('Togliere la foto profilo?')) return
+    try { await api.delete('/auth/me/foto'); await aggiornaUtente({}) } catch { toast.error('Non riuscito') }
+  }
+
+  return (
+    <div className="card space-y-4">
+      <h2 className="font-bold text-lg">Il mio profilo</h2>
+      <div className="flex items-center gap-4">
+        <Avatar utente={utente} size={72} />
+        <div className="flex flex-col gap-2">
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={carico}
+            className="btn-secondary !min-h-[40px] !py-2 text-sm flex items-center gap-2">
+            <Camera size={16} /> {carico ? 'Carico…' : utente?.foto_url ? 'Cambia foto' : 'Aggiungi foto'}
+          </button>
+          {utente?.foto_url && (
+            <button type="button" onClick={togliFoto} className="text-xs text-gray-400 hover:text-red-500 flex items-center gap-1">
+              <Trash2 size={12} /> Togli foto
+            </button>
+          )}
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={caricaFoto} />
+        </div>
+      </div>
+      <div>
+        <label className="text-xs text-gray-500 mb-1 block">Telefono</label>
+        <input className="input-field" type="tel" placeholder="es. 333 1234567" value={telefono} onChange={e => setTelefono(e.target.value)} />
+      </div>
+      <div>
+        <label className="text-xs text-gray-500 mb-1 block">Qualifica</label>
+        <input className="input-field" placeholder={`es. Titolare, Direttore tecnico… (se vuota: ${etichettaRuolo})`} maxLength={80}
+          value={qualifica} onChange={e => setQualifica(e.target.value)} />
+        <p className="text-xs text-gray-400 mt-1">È la dicitura che vedono i clienti nei contatti utili del cantiere</p>
+      </div>
+      <p className="text-xs text-gray-400">Email di accesso: {utente?.email} — per cambiarla chiedi all'amministratore</p>
+      <button className="btn-primary w-full" disabled={!cambiato || salvo} onClick={salva}>
+        {salvo ? 'Salvo…' : 'Salva profilo'}
+      </button>
     </div>
   )
 }

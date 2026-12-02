@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from slowapi import Limiter
@@ -71,6 +71,58 @@ def update_me(data: UtenteProfiloUpdate, db: Session = Depends(get_db), current_
         if data.lingua_preferita not in LINGUE_VALIDE:
             raise HTTPException(400, "Lingua non supportata")
         current_user.lingua_preferita = data.lingua_preferita
+    # Telefono e qualifica: si possono anche svuotare (stringa vuota → niente)
+    for campo, lung in (("telefono", 30), ("qualifica", 80)):
+        if campo in data.model_fields_set:
+            v = (getattr(data, campo) or "").strip()
+            if len(v) > lung:
+                raise HTTPException(400, f"Il campo {campo} è troppo lungo (max {lung} caratteri)")
+            setattr(current_user, campo, v or None)
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+
+
+def _foto_profilo_jpg(contenuto: bytes) -> bytes:
+    """Foto profilo quadrata 400x400 JPEG (ritaglio centrale, orientamento EXIF corretto)."""
+    import io as _io
+    from PIL import Image, ImageOps
+    try:
+        from pillow_heif import register_heif_opener
+        register_heif_opener()
+    except Exception:
+        pass
+    img = Image.open(_io.BytesIO(contenuto))
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    img = ImageOps.fit(img, (400, 400), Image.LANCZOS)
+    out = _io.BytesIO()
+    img.save(out, "JPEG", quality=85, optimize=True)
+    return out.getvalue()
+
+
+@router.post("/me/foto", response_model=UtenteOut)
+async def carica_foto_profilo(file: UploadFile = File(...), db: Session = Depends(get_db),
+                              current_user: Utente = Depends(get_current_user)):
+    """Ognuno (anche il cliente) imposta la propria foto profilo."""
+    from fastapi.concurrency import run_in_threadpool
+    from app.storage import salva_file
+    contenuto = await file.read()
+    if not contenuto or len(contenuto) > 15 * 1024 * 1024:
+        raise HTTPException(422, "Immagine vuota o troppo grande (max 15 MB)")
+    try:
+        jpg = await run_in_threadpool(_foto_profilo_jpg, contenuto)
+    except Exception:
+        raise HTTPException(422, "File non riconosciuto come immagine")
+    url, _ = await run_in_threadpool(salva_file, jpg, "profili", ".jpg")
+    current_user.foto_url = url
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+
+
+@router.delete("/me/foto", response_model=UtenteOut)
+def togli_foto_profilo(db: Session = Depends(get_db), current_user: Utente = Depends(get_current_user)):
+    current_user.foto_url = None
     db.commit()
     db.refresh(current_user)
     return current_user

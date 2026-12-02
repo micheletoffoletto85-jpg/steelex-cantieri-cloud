@@ -44,6 +44,10 @@ class Utente(Base):
     notifiche_disattivate = Column(JSON, nullable=True)
     # Copia cifrata della password, leggibile solo dall'admin per i recuperi (app/password_visibile.py)
     password_cifrata = Column(Text, nullable=True)
+    # Foto profilo (impostata dall'utente) e qualifica libera: nei contatti utili del cliente
+    # si vede la qualifica se c'è, altrimenti l'etichetta del ruolo
+    foto_url = Column(String(500), nullable=True)
+    qualifica = Column(String(80), nullable=True)
     creato_il = Column(DateTime(timezone=True), server_default=func.now())
     aggiornato_il = Column(DateTime(timezone=True), onupdate=func.now())
 
