@@ -78,6 +78,9 @@ export default function Layout() {
       <header className="sm:hidden bg-steelex-dark text-white px-4 py-3 flex items-center justify-between shadow-lg sticky top-0 z-50">
         <img src="/logo-steelex.png" alt="STEELEX" className="h-12" />
         <div className="flex items-center gap-1">
+          <NavLink to="/account" className="p-1" title="Il mio account">
+            <Avatar utente={utente} size={34} ingrandibile={false} className="ring-2 ring-white/40" />
+          </NavLink>
           {mostraNotificheBell && (
             <button onClick={toggleNotifiche}
               className={`p-2 rounded-lg transition-colors ${notifiche ? 'text-steelex-orange' : 'text-gray-400'}`}>
@@ -131,7 +134,7 @@ export default function Layout() {
                   }`
                 }>
                 <div className="relative">
-                  <Icon size={18} />
+                  {to === '/account' ? <Avatar utente={utente} size={22} ingrandibile={false} /> : <Icon size={18} />}
                   {to === '/' && nonLette > 0 && (
                     <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-red-500 rounded-full text-white text-[9px] font-bold flex items-center justify-center">
                       {nonLette > 9 ? '9+' : nonLette}
