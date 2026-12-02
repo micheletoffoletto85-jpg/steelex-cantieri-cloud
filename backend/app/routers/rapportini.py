@@ -1381,6 +1381,9 @@ class ValidaBody(BaseModel):
     rifiuta: bool = False
     # Valida lasciandolo FUORI cantiere anche se l'IA l'aveva abbinato a uno
     fuori_cantiere: bool = False
+    # Rapportino multi-cantiere validato tutto su UN cantiere: va chiesto esplicitamente,
+    # altrimenti le ore degli altri cantieri sparivano senza avviso
+    ignora_divisione: bool = False
 
 
 def _costruisci_testo_diario(r: RapportinoOperativo) -> str:
@@ -1521,12 +1524,19 @@ class AssegnaBody(BaseModel):
 
 
 @router.get("/cantieri-conclusi")
-def lista_cantieri_conclusi(db: Session = Depends(get_db), user: Utente = Depends(get_current_user)):
+def lista_cantieri_conclusi(archiviati: bool = False, db: Session = Depends(get_db),
+                            user: Utente = Depends(get_current_user)):
     """Cantieri conclusi selezionabili per un rapportino di ritocco. Tutti gli interni li
-    vedono: chi torna per un ritocco spesso non è più nel Team di quel cantiere."""
+    vedono: chi torna per un ritocco spesso non è più nel Team di quel cantiere.
+    `archiviati=true` (solo admin): anche gli archiviati, per dividere/sistemare
+    rapportini vecchi di cantieri già chiusi e archiviati."""
     if str(getattr(user.ruolo, "value", user.ruolo)) in ("cliente", "fornitore"):
         raise HTTPException(403)
-    cs = sorted(_cantieri_conclusi(db), key=lambda c: (c.nome or "").lower())
+    cs = _cantieri_conclusi(db)
+    if archiviati and user.ruolo in RUOLI_ADMIN:
+        from sqlalchemy import String as _Str
+        cs += db.query(Cantiere).filter(Cantiere.stato.cast(_Str) == "archiviato").all()
+    cs = sorted(cs, key=lambda c: (c.nome or "").lower())
     return [{"id": c.id, "nome": c.nome} for c in cs]
 
 
@@ -2128,6 +2138,10 @@ def valida_rapportino(
         r.validato_il = datetime.utcnow()
         db.commit()
         return _rap_dict(r, db)
+
+    if r.multi_cantiere and len(r.segmenti_cantieri or []) >= 2 and not body.ignora_divisione:
+        raise HTTPException(409, "Questo rapportino parla di più cantieri: usa «Dividi per cantiere», "
+                                 "altrimenti le ore degli altri cantieri vanno perse")
 
     cid = None if body.fuori_cantiere else (body.cantiere_id or r.cantiere_id)
     _esegui_validazione(db, r, cid, user, note_admin=body.note_admin)
