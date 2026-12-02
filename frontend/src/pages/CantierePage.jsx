@@ -2545,6 +2545,24 @@ function RaccoltaDocumentiTab({ cantiereId, utente }) {
     { onSuccess: () => { qc.invalidateQueries(['archivio', cantiereId]) } }
   )
 
+  // Condivisione del singolo documento col cliente (admin, capo cantiere, amministrazione)
+  const puoCondividere = ['admin', 'capo_cantiere', 'amministrazione'].includes(utente?.ruolo)
+  const cambiaVisibilita = useMutation(
+    ({ id, visibile_cliente }) => api.patch(`/cantieri/${cantiereId}/archivio/${id}`, { visibile_cliente }),
+    {
+      onSuccess: (_, v) => {
+        qc.invalidateQueries(['archivio', cantiereId])
+        toast.success(v.visibile_cliente ? 'Documento visibile al cliente' : 'Documento nascosto al cliente')
+      },
+      onError: () => toast.error('Non è stato possibile cambiare la visibilità'),
+    }
+  )
+  const toggleCliente = (doc) => {
+    const nuovo = !doc.visibile_cliente
+    if (nuovo && !confirm(`Rendere "${doc.nome}" visibile al cliente?`)) return
+    cambiaVisibilita.mutate({ id: doc.id, visibile_cliente: nuovo })
+  }
+
   const selezioneFile = (e) => {
     const f = e.target.files[0]; if (!f) return
     setFileInAttesa(f)
@@ -2779,7 +2797,8 @@ function RaccoltaDocumentiTab({ cantiereId, utente }) {
             {lista.map(doc => (
               <DocRow key={doc.id} doc={doc} apiUrl={apiUrl} isStaff={isStaff}
                 selezionato={selezionati.has(doc.id)} onToggleSel={() => toggleSel(doc.id)}
-                onElimina={() => { if (confirm('Eliminare?')) elimina.mutate(doc.id) }} />
+                onElimina={() => { if (confirm('Eliminare?')) elimina.mutate(doc.id) }}
+                puoCondividere={puoCondividere} onToggleCliente={() => toggleCliente(doc)} />
             ))}
           </div>
         </div>
@@ -2789,13 +2808,14 @@ function RaccoltaDocumentiTab({ cantiereId, utente }) {
       {(catFiltro || cerca) && docs.map(doc => (
         <DocRow key={doc.id} doc={doc} apiUrl={apiUrl} isStaff={isStaff}
           selezionato={selezionati.has(doc.id)} onToggleSel={() => toggleSel(doc.id)}
-          onElimina={() => { if (confirm('Eliminare?')) elimina.mutate(doc.id) }} />
+          onElimina={() => { if (confirm('Eliminare?')) elimina.mutate(doc.id) }}
+                puoCondividere={puoCondividere} onToggleCliente={() => toggleCliente(doc)} />
       ))}
     </div>
   )
 }
 
-function DocRow({ doc, apiUrl, isStaff, onElimina, selezionato, onToggleSel }) {
+function DocRow({ doc, apiUrl, isStaff, onElimina, selezionato, onToggleSel, puoCondividere, onToggleCliente }) {
   const ext = doc.tipo_file || ''
   const IconaFile = TIPO_ICONA[ext.toLowerCase()] || FileText
   const cat = CATEGORIE_DOC[doc.categoria]
@@ -2819,6 +2839,13 @@ function DocRow({ doc, apiUrl, isStaff, onElimina, selezionato, onToggleSel }) {
         className="p-1.5 text-gray-400 hover:text-steelex-orange flex-shrink-0 transition-colors" title="Scarica">
         <Download size={14} />
       </a>
+      {puoCondividere && (doc.categoria === 'cliente'
+        ? <span className="p-1.5 text-steelex-orange bg-orange-50 rounded-lg flex-shrink-0" title="Cartella Documenti Cliente: sempre visibile al cliente"><Eye size={14} /></span>
+        : <button onClick={onToggleCliente}
+            className={`p-1.5 rounded-lg flex-shrink-0 ${doc.visibile_cliente ? 'text-steelex-orange bg-orange-50' : 'text-gray-300 hover:text-gray-500'}`}
+            title={doc.visibile_cliente ? 'Visibile al cliente — tocca per nascondere' : 'Nascosto al cliente — tocca per condividere'}>
+            {doc.visibile_cliente ? <Eye size={14} /> : <EyeOff size={14} />}
+          </button>)}
       {isStaff && (
         <button onClick={onElimina} className="p-1.5 text-gray-400 hover:text-red-500 flex-shrink-0 transition-colors" title="Elimina">
           <Trash2 size={14} />

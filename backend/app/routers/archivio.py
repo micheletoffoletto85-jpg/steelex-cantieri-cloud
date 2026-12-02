@@ -1,7 +1,7 @@
 import os
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean, or_
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 from typing import List, Optional
@@ -26,6 +26,8 @@ class ArchivioDocs(Base):
     tipo_file   = Column(String(10), nullable=True)
     caricato_da = Column(Integer, ForeignKey("utenti.id"), nullable=True)
     caricato_il = Column(DateTime(timezone=True), server_default=func.now())
+    # Condiviso col cliente anche se non è nella cartella "Documenti Cliente"
+    visibile_cliente = Column(Boolean, nullable=False, default=False, server_default="false")
 
 # Permessi per categoria documenti per membro del team
 class DocCategoriaPermesso(Base):
@@ -109,9 +111,14 @@ class DocOut(BaseModel):
     tipo_file: Optional[str]
     caricato_da: Optional[int]
     caricato_il: Optional[datetime]
+    visibile_cliente: bool = False
 
     class Config:
         from_attributes = True
+
+
+class DocVisibilita(BaseModel):
+    visibile_cliente: bool
 
 
 class PermessoCreate(BaseModel):
@@ -150,6 +157,9 @@ def lista(
         if categoria not in leggibili:
             raise HTTPException(403, "Non hai accesso a questa categoria")
         q = q.filter(ArchivioDocs.categoria == categoria)
+    elif user.ruolo == RuoloUtente.cliente:
+        # il cliente vede la sua cartella + i singoli documenti condivisi con lui
+        q = q.filter(or_(ArchivioDocs.categoria.in_(leggibili), ArchivioDocs.visibile_cliente == True))
     else:
         q = q.filter(ArchivioDocs.categoria.in_(leggibili))
     if cerca:
@@ -218,6 +228,38 @@ async def upload(
             pass
     out = DocOut.model_validate(doc)
     out.categoria_label = CATEGORIE_LABEL.get(doc.categoria, doc.categoria)
+    return out
+
+
+def _notifica_clienti_documento(db: Session, cantiere_id: int, nome: str):
+    try:
+        cantiere = db.query(Cantiere).filter(Cantiere.id == cantiere_id).first()
+        cliente_ids = [u.id for u in (cantiere.artigiani if cantiere else []) if u.ruolo == RuoloUtente.cliente]
+        if cliente_ids:
+            invia_notifica(db, cliente_ids, titolo="📄 Nuovo documento disponibile", corpo=nome,
+                           url=f"/cantieri/{cantiere_id}", tipo="info", cantiere_id=cantiere_id)
+    except Exception:
+        pass
+
+
+@router.patch("/{cantiere_id}/archivio/{doc_id}", response_model=DocOut)
+def cambia_visibilita_cliente(cantiere_id: int, doc_id: int, body: DocVisibilita,
+                              db: Session = Depends(get_db), user: Utente = Depends(get_current_user)):
+    """Condivide (o toglie) un singolo documento col cliente — admin, capo cantiere, amministrazione."""
+    _check(cantiere_id, db, user)
+    if user.ruolo not in _RUOLI_FULL_ACCESS:
+        raise HTTPException(403, "Solo admin, capo cantiere e amministrazione possono condividere col cliente")
+    d = db.query(ArchivioDocs).filter(ArchivioDocs.id == doc_id, ArchivioDocs.cantiere_id == cantiere_id).first()
+    if not d:
+        raise HTTPException(404, "Documento non trovato")
+    prima = bool(d.visibile_cliente)
+    d.visibile_cliente = body.visibile_cliente
+    db.commit()
+    db.refresh(d)
+    if body.visibile_cliente and not prima and d.categoria != "cliente":
+        _notifica_clienti_documento(db, cantiere_id, d.nome)
+    out = DocOut.model_validate(d)
+    out.categoria_label = CATEGORIE_LABEL.get(d.categoria, d.categoria)
     return out
 
 
