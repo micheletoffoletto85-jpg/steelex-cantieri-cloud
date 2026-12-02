@@ -171,6 +171,9 @@ def team_cantiere(cantiere_id: int, db: Session = Depends(get_db), user: Utente 
             membri.append(u)
     if cantiere.responsabile and cantiere.responsabile.id not in visti:
         membri.insert(0, cantiere.responsabile)
+    # Al cliente solo i contatti utili della squadra, mai gli altri clienti
+    if user.ruolo == RuoloUtente.cliente:
+        membri = [u for u in membri if u.ruolo != RuoloUtente.cliente]
     return sorted(membri, key=lambda u: (u.cognome or '', u.nome or ''))
 
 @router.get("/{cantiere_id}/artigiani", response_model=List[UtenteBase])
