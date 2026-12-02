@@ -50,8 +50,17 @@ function nomeGiorno(data, i) {
   return dayjs(data).format('dddd')
 }
 
+// Comune per il meteo: la città del cantiere o, se manca, l'ultima parte
+// dell'indirizzo senza CAP e sigla provincia ("Via Roma 3, 36033 Isola Vicentina (VI)")
+export function comuneDa(cantiere) {
+  if (cantiere.citta?.trim()) return cantiere.citta.trim()
+  const parti = (cantiere.indirizzo || '').split(',').map(x => x.trim()).filter(Boolean)
+  const ultima = parti[parti.length - 1] || ''
+  return ultima.replace(/\([A-Za-z]{2}\)/g, '').replace(/\b\d{5}\b/g, '').replace(/\s+/g, ' ').trim()
+}
+
 export default function MeteoMappa({ cantiere }) {
-  const comune = cantiere.citta || ''
+  const comune = comuneDa(cantiere)
   const indirizzoCompleto = [cantiere.indirizzo, cantiere.citta, cantiere.provincia].filter(Boolean).join(', ')
 
   const { data: giorni, isLoading, isError } = useQuery(
