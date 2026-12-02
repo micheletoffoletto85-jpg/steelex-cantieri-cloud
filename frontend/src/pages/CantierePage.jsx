@@ -2867,11 +2867,12 @@ function DocRow({ doc, apiUrl, isStaff, onElimina, selezionato, onToggleSel, puo
         <Download size={14} />
       </a>
       {puoCondividere && (doc.categoria === 'cliente'
-        ? <span className="p-1.5 text-steelex-orange bg-orange-50 rounded-lg flex-shrink-0" title="Cartella Documenti Cliente: sempre visibile al cliente"><Eye size={14} /></span>
+        ? <span className="flex items-center gap-1 text-xs font-medium px-2 py-1.5 bg-steelex-orange text-white rounded-lg flex-shrink-0" title="Cartella Documenti Cliente: sempre visibile al cliente"><Eye size={14} /><span className="hidden sm:inline">Visibile al cliente</span></span>
         : <button onClick={onToggleCliente}
-            className={`p-1.5 rounded-lg flex-shrink-0 ${doc.visibile_cliente ? 'text-steelex-orange bg-orange-50' : 'text-gray-300 hover:text-gray-500'}`}
+            className={`flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg flex-shrink-0 ${doc.visibile_cliente ? 'bg-steelex-orange text-white' : 'bg-gray-100 text-gray-500 hover:text-gray-700'}`}
             title={doc.visibile_cliente ? 'Visibile al cliente — tocca per nascondere' : 'Nascosto al cliente — tocca per condividere'}>
             {doc.visibile_cliente ? <Eye size={14} /> : <EyeOff size={14} />}
+            <span className="hidden sm:inline">{doc.visibile_cliente ? 'Visibile al cliente' : 'Condividi col cliente'}</span>
           </button>)}
       {isStaff && (
         <button onClick={onElimina} className="p-1.5 text-gray-400 hover:text-red-500 flex-shrink-0 transition-colors" title="Elimina">
