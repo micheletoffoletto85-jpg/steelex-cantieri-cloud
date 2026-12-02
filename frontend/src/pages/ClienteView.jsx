@@ -477,7 +477,7 @@ export default function ClienteView({ cantiere }) {
           <div className="space-y-2">
             {team.filter(m => m.ruolo !== 'cliente').map((m, i) => (
               <div key={i} className="flex items-center justify-between gap-2 py-1.5 border-b border-gray-50 last:border-0">
-                <Avatar utente={m} size={40} />
+                <Avatar utente={m} size={52} />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-gray-800 truncate">{m.nome} {m.cognome}</p>
                   <p className="text-xs text-gray-400">{m.qualifica || RUOLO_LABEL_CONTATTO[m.ruolo] || m.tipo_professione || m.ruolo}</p>

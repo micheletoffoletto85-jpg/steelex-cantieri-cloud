@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react'
 import { useQuery } from 'react-query'
 import { registraPushNotifications, disattivaPushNotifications, supportaNotifiche, risincronizzaPush } from '../lib/push'
 import api from '../lib/api'
+import Avatar from './Avatar'
 
 // Ordine per flusso di lavoro: operatività quotidiana → anagrafiche → amministrazione
 const navItems = [
@@ -205,9 +206,7 @@ export default function Layout() {
               </div>
             )}
             <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/10 cursor-pointer group" onClick={handleLogout}>
-              <div className="w-7 h-7 rounded-full bg-steelex-orange flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
-                {(utente?.nome?.[0] || '?').toUpperCase()}
-              </div>
+              <Avatar utente={utente} size={32} className="ring-1 ring-white/30" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-white truncate">{utente?.nome} {utente?.cognome}</p>
                 <p className="text-xs text-gray-400 capitalize">{utente?.ruolo?.replace('_', ' ')}</p>

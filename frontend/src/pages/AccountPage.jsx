@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
-import { Bell, BellOff, UserCog, Camera, Trash2 } from 'lucide-react'
+import { Bell, BellOff, Camera, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -32,7 +32,7 @@ export default function AccountPage() {
   return (
     <div className="max-w-2xl mx-auto space-y-4">
       <div className="flex items-center gap-3">
-        <div className="w-11 h-11 rounded-xl bg-steelex-orange text-white flex items-center justify-center"><UserCog size={22} /></div>
+        <Avatar utente={utente} size={52} />
         <div>
           <h1 className="text-2xl font-bold">Il mio account</h1>
           <p className="text-sm text-gray-500">{utente?.nome} {utente?.cognome} · {utente?.email}</p>

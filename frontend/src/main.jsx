@@ -5,6 +5,9 @@ import { QueryClient, QueryClientProvider } from 'react-query'
 import { Toaster } from 'react-hot-toast'
 import App from './App'
 import './index.css'
+import { avviaControlloVersione } from './lib/versione'
+
+avviaControlloVersione()
 
 const queryClient = new QueryClient({
   defaultOptions: {
