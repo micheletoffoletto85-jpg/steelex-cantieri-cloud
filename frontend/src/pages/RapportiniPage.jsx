@@ -141,9 +141,10 @@ function ListaEditor({ label, items, onChange, placeholder }) {
 
 // ── Card rapportino ───────────────────────────────────────────────────────────
 // Cantieri conclusi: selezionabili solo per i rapportini di ritocco/assistenza
-function useCantieriConclusi(enabled = true) {
-  const { data = [] } = useQuery('cantieri-conclusi',
-    () => api.get('/rapportini/cantieri-conclusi').then(r => r.data),
+// L'admin vede anche gli archiviati: servono per sistemare/dividere rapportini vecchi
+function useCantieriConclusi(enabled = true, archiviati = false) {
+  const { data = [] } = useQuery(['cantieri-conclusi', archiviati],
+    () => api.get('/rapportini/cantieri-conclusi', { params: archiviati ? { archiviati: true } : {} }).then(r => r.data),
     { enabled, staleTime: 5 * 60 * 1000 })
   return data
 }
@@ -164,7 +165,7 @@ function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica
   const [confermaElimina, setConfermaElimina] = useState(false)
   const [modificaCantiere, setModificaCantiere] = useState(false)
   const [nuovoCantiere, setNuovoCantiere] = useState('')
-  const conclusi = useCantieriConclusi(isAdmin)
+  const conclusi = useCantieriConclusi(isAdmin, isAdmin)
   const [modificaTesto, setModificaTesto] = useState(false)
   const [dataEdit, setDataEdit] = useState(r.data_lavoro || '')
   const [testoEdit, setTestoEdit] = useState(r.descrizione_lavori || r.testo_italiano || '')
@@ -183,6 +184,8 @@ function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica
     (r.segmenti_cantieri || []).map(s => ({ ...s, cantiere_id: s.cantiere_id ? String(s.cantiere_id) : '' }))
   )
   const [rianalizzando, setRianalizzando] = useState(false)
+  // Rapportino con più cantieri non ancora diviso: il tasto Valida diventa "Dividi"
+  const multiDaDividere = !!r.multi_cantiere && segmenti.length >= 2 && !dividendo
 
   const rianalizza = async () => {
     setRianalizzando(true)
@@ -652,6 +655,9 @@ function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica
                       {cantieri.map(c => (
                         <option key={c.id} value={c.id}>{c.nome}</option>
                       ))}
+                      {/* Anche i cantieri conclusi: si dividono pure rapportini vecchi
+                          di cantieri già chiusi nel frattempo */}
+                      <OpzioniConclusi conclusi={conclusi} />
                     </select>
                     {s.cantiere_id === 'fuori' && (
                       <p className="text-xs text-gray-500">Questa parte diventa un rapportino senza cantiere: le ore vanno solo nel registro personale, nessun costo su cantieri.</p>
@@ -754,16 +760,41 @@ function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica
             onChange={e => setNoteAdmin(e.target.value)}
             className="w-full border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-steelex-orange"
           />
+          {/* Multi-cantiere: "Valida" metteva tutto sul primo cantiere e le ore degli altri
+              sparivano senza avviso. Ora il tasto principale porta alla divisione; validare
+              tutto su un cantiere solo resta possibile, ma va confermato */}
+          {multiDaDividere && (
+            <p className="text-xs text-purple-800 bg-purple-50 border border-purple-200 rounded-lg px-3 py-2">
+              Questo rapportino parla di {segmenti.length} cantieri: dividilo, altrimenti le ore degli altri cantieri vanno perse.
+            </p>
+          )}
           <div className="flex gap-2">
+            {multiDaDividere ? (
+              <button onClick={apriDivisione}
+                className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-purple-600 text-white rounded-lg text-sm font-semibold hover:bg-purple-700 transition-colors">
+                <GitBranch size={15}/> Dividi per cantiere
+              </button>
+            ) : (
             <button onClick={() => onValida(r.id, false, noteAdmin, cantiereAssegnato || null)}
               className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-green-600 text-white rounded-lg text-sm font-semibold hover:bg-green-700 transition-colors">
               <CheckCircle size={15}/> {cantiereAssegnato ? 'Assegna e valida' : 'Valida'}
             </button>
+            )}
             <button onClick={() => onValida(r.id, true, noteAdmin, null)}
               className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-red-500 text-white rounded-lg text-sm font-semibold hover:bg-red-600 transition-colors">
               <XCircle size={15}/> Rifiuta
             </button>
           </div>
+          {multiDaDividere && (
+            <button
+              onClick={() => {
+                if (window.confirm('Validare TUTTO su un solo cantiere? Le ore degli altri cantieri citati non verranno registrate.'))
+                  onValida(r.id, false, noteAdmin, cantiereAssegnato || null, true)
+              }}
+              className="text-xs text-gray-500 underline">
+              Valida comunque tutto su un solo cantiere
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -1069,8 +1100,8 @@ function VistaAdmin() {
     )), { staleTime: 120000 })
 
   const validaMutation = useMutation(
-    ({ id, rifiuta, note_admin, cantiere_id }) =>
-      api.put(`/rapportini/${id}/valida`, { rifiuta, note_admin, cantiere_id: cantiere_id ? parseInt(cantiere_id) : null }),
+    ({ id, rifiuta, note_admin, cantiere_id, ignora_divisione }) =>
+      api.put(`/rapportini/${id}/valida`, { rifiuta, note_admin, cantiere_id: cantiere_id ? parseInt(cantiere_id) : null, ignora_divisione: !!ignora_divisione }),
     {
       onSuccess: () => {
         qc.invalidateQueries('rapp-da-validare')
@@ -1258,8 +1289,8 @@ function VistaAdmin() {
         <div className="space-y-3">
           {listaPagina.map(r => (
             <RapportinoCard key={r.id} r={r} isAdmin cantieri={cantieri}
-              onValida={(id, rifiuta, note_admin, cantiere_id) =>
-                validaMutation.mutate({ id, rifiuta, note_admin, cantiere_id })}
+              onValida={(id, rifiuta, note_admin, cantiere_id, ignora_divisione) =>
+                validaMutation.mutate({ id, rifiuta, note_admin, cantiere_id, ignora_divisione })}
               onElimina={(id) => eliminaMutation.mutate(id)}
               onAssegna={(id, cantiere_id) => assegnaMutation.mutate({ id, cantiere_id })}
               onModifica={(id, dati) => modificaMutation.mutate({ id, ...dati })}

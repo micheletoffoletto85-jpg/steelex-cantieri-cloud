@@ -109,3 +109,18 @@ def test_ritocco_su_cantiere_concluso(db):
     assert d.cantiere_id == 6
     assert "Ritocco su cantiere concluso" in (d.attivita or "")
     assert [c["id"] for c in R.lista_cantieri_conclusi(db=db, user=admin)] == [6]
+
+
+def test_multi_cantiere_non_si_valida_senza_dividere(db):
+    """"Valida" su un rapportino a più cantieri registrava solo il primo e le ore
+    degli altri sparivano. Ora serve dividerlo o confermarlo apposta."""
+    from fastapi import HTTPException
+    admin = _setup(db)
+    segs = [{"cantiere": "Condominio maria", "cantiere_id": 2, "ore": 5},
+            {"cantiere": "Isola Vicentina", "cantiere_id": None, "ore": 3}]
+    r = _rapportino(db, cantiere_id=2, fuori_cantiere=False, multi_cantiere=True, segmenti_cantieri=segs)
+    with pytest.raises(HTTPException) as e:
+        R.valida_rapportino(r.id, R.ValidaBody(), db=db, user=admin)
+    assert e.value.status_code == 409 and r.stato == "inviato"
+    out = R.valida_rapportino(r.id, R.ValidaBody(ignora_divisione=True), db=db, user=admin)
+    assert out["stato"] == "validato"
