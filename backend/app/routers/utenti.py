@@ -1,4 +1,7 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List
 from app.database import get_db
@@ -8,6 +11,15 @@ from app.auth import get_current_user, require_admin, hash_password
 from app import password_visibile
 
 router = APIRouter(prefix="/utenti", tags=["Utenti"])
+logger = logging.getLogger(__name__)
+
+
+def _email_occupata(db: Session, email: str, escludi_id: int | None = None) -> bool:
+    """Confronto senza maiuscole/spazi: 'Mario@x.it ' e 'mario@x.it' sono la stessa persona."""
+    q = db.query(Utente).filter(func.lower(func.trim(Utente.email)) == email)
+    if escludi_id is not None:
+        q = q.filter(Utente.id != escludi_id)
+    return q.first() is not None
 
 @router.get("", response_model=List[UtenteOut])
 def lista_utenti(db: Session = Depends(get_db), _=Depends(require_admin)):
@@ -15,7 +27,7 @@ def lista_utenti(db: Session = Depends(get_db), _=Depends(require_admin)):
 
 @router.post("", response_model=UtenteOut, status_code=201)
 def crea_utente(data: UtenteCreate, db: Session = Depends(get_db), _=Depends(require_admin)):
-    if db.query(Utente).filter(Utente.email == data.email).first():
+    if _email_occupata(db, data.email):
         raise HTTPException(status_code=400, detail="Email già registrata")
     try:
         utente = Utente(**data.model_dump(mode='json', exclude={"password"}), password_hash=hash_password(data.password),
@@ -45,6 +57,12 @@ def aggiorna_utente(utente_id: int, data: UtenteUpdate, db: Session = Depends(ge
             raise HTTPException(status_code=400, detail="La password non può essere vuota")
         utente.password_hash = hash_password(nuova)
         utente.password_cifrata = password_visibile.cifra(nuova)
+    if "email" in update_data:
+        nuova_email = update_data.pop("email")
+        if nuova_email != utente.email:
+            if _email_occupata(db, nuova_email, escludi_id=utente_id):
+                raise HTTPException(status_code=400, detail="Email già usata da un altro utente")
+            update_data["email"] = nuova_email
     try:
         for k, v in update_data.items():
             setattr(utente, k, v)
@@ -72,7 +90,11 @@ def mostra_password(utente_id: int, db: Session = Depends(get_db), _=Depends(req
     utente = db.query(Utente).filter(Utente.id == utente_id).first()
     if not utente:
         raise HTTPException(status_code=404, detail="Utente non trovato")
-    pw = password_visibile.decifra(utente.password_cifrata)
+    try:
+        pw = password_visibile.decifra(utente.password_cifrata)
+    except Exception:
+        logger.exception("[PASSWORD] lettura non riuscita per utente %s", utente_id)
+        pw = None
     return {
         "password": pw,
         "nota": None if pw else "Non ancora disponibile: compare dopo il prossimo accesso dell'utente, oppure impostala tu dalla modifica",

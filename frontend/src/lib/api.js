@@ -43,7 +43,10 @@ api.interceptors.response.use(
         }, { _skipLog: true }).catch(() => {})
       } catch {}
     }
-    if (err.response?.status === 401 && !original._retry) {
+    // Il 401 del login vuol dire solo "email o password errati": niente refresh/redirect,
+    // altrimenti la pagina si ricaricava e il messaggio d'errore spariva
+    const isLogin = original?.url?.includes('/auth/login')
+    if (err.response?.status === 401 && !original._retry && !isLogin) {
       original._retry = true
       const refreshToken = localStorage.getItem('refresh_token')
       if (refreshToken) {

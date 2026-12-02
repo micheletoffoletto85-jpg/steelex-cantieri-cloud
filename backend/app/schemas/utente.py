@@ -5,6 +5,17 @@ from app.models.utente import RuoloUtente
 
 RUOLI_VALIDI = {r.value for r in RuoloUtente}
 
+
+def normalizza_email(v):
+    """Email sempre senza spazi e in minuscolo: dal telefono capita spesso
+    la maiuscola iniziale o lo spazio finale, e poi il login non la trovava."""
+    if v is None:
+        return v
+    v = str(v).strip().lower()
+    if not v or "@" not in v or " " in v:
+        raise ValueError("Email non valida")
+    return v
+
 class UtenteBase(BaseModel):
     nome: str
     cognome: str
@@ -24,9 +35,15 @@ class UtenteBase(BaseModel):
 class UtenteCreate(UtenteBase):
     password: str
 
+    @field_validator("email")
+    @classmethod
+    def email_valida(cls, v: str) -> str:
+        return normalizza_email(v)
+
     @field_validator("password")
     @classmethod
     def password_policy(cls, v: str) -> str:
+        v = v.strip()  # spazi copiati per sbaglio prima/dopo
         if len(v) < 8:
             raise ValueError("La password deve essere di almeno 8 caratteri")
         if not any(c.isupper() for c in v):
@@ -38,6 +55,7 @@ class UtenteCreate(UtenteBase):
 class UtenteUpdate(BaseModel):
     nome: Optional[str] = None
     cognome: Optional[str] = None
+    email: Optional[str] = None
     telefono: Optional[str] = None
     ruolo: Optional[str] = None
     attivo: Optional[bool] = None
@@ -51,6 +69,16 @@ class UtenteUpdate(BaseModel):
         if v is not None and v not in RUOLI_VALIDI:
             raise ValueError(f"Ruolo non valido: {v}")
         return v
+
+    @field_validator("email")
+    @classmethod
+    def email_valida(cls, v: Optional[str]) -> Optional[str]:
+        return normalizza_email(v) if v else None
+
+    @field_validator("password")
+    @classmethod
+    def password_senza_spazi(cls, v: Optional[str]) -> Optional[str]:
+        return v.strip() if v is not None else v
 
 class UtenteOut(UtenteBase):
     id: int

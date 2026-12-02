@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -28,9 +29,17 @@ router = APIRouter(prefix="/auth", tags=["Autenticazione"])
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("10/minute")
 def login(request: Request, data: LoginRequest, db: Session = Depends(get_db)):
-    utente = db.query(Utente).filter(Utente.email == data.email, Utente.attivo == True).first()
+    # Email senza maiuscole/spazi: dal telefono la tastiera mette spesso la maiuscola
+    # iniziale o lo spazio finale (e gli utenti vecchi possono averla salvata così)
+    email = (data.email or "").strip().lower()
+    utente = db.query(Utente).filter(func.lower(func.trim(Utente.email)) == email, Utente.attivo == True).first()
     # Confronto sempre (anche se utente non esiste) per evitare timing attack
     password_ok = utente is not None and verify_password(data.password, utente.password_hash)
+    # Spazi copiati per sbaglio prima/dopo la password
+    if not password_ok and utente is not None and data.password != data.password.strip():
+        password_ok = verify_password(data.password.strip(), utente.password_hash)
+        if password_ok:
+            data.password = data.password.strip()
     if not password_ok:
         raise HTTPException(status_code=401, detail="Email o password errati")
     # Copia cifrata per la scheda Utenti dell'admin (password già esistenti: si riempie qui)

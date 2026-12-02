@@ -86,7 +86,14 @@ function PasswordAttuale({ utenteId, compatta = false }) {
     if (stato && stato !== 'carico') { setStato(null); return }
     setStato('carico')
     try { setStato((await api.post(`/utenti/${utenteId}/mostra-password`)).data) }
-    catch (e) { setStato(null); toast.error(msgErrore(e, 'Password non leggibile')) }
+    catch (e) {
+      setStato(null)
+      const st = e?.response?.status
+      toast.error(st === 401 || st === 403 ? 'Sessione scaduta: esci e rientra, poi riprova'
+        : st === 404 ? 'Utente non trovato (forse è stato eliminato): ricarica la pagina'
+        : !e?.response ? 'Connessione assente, riprova'
+        : `${msgErrore(e, 'Password non leggibile')} (errore ${st})`)
+    }
   }
   const copia = () => { navigator.clipboard?.writeText(stato.password).then(() => toast.success('Password copiata')) }
   const aperta = stato && stato !== 'carico'
@@ -157,7 +164,7 @@ export default function UtentiPage() {
 
   const apriModifica = (u) => {
     setEditando(u)
-    setEditForm({ nome: u.nome, cognome: u.cognome, telefono: u.telefono || '', ruolo: u.ruolo, password: '', tipo_professione: u.tipo_professione || '', costo_orario: u.costo_orario ?? '' })
+    setEditForm({ nome: u.nome, cognome: u.cognome, email: (u.email || '').trim(), telefono: u.telefono || '', ruolo: u.ruolo, password: '', tipo_professione: u.tipo_professione || '', costo_orario: u.costo_orario ?? '' })
   }
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
@@ -165,7 +172,8 @@ export default function UtentiPage() {
 
   const salvaModifica = () => {
     const payload = { ...editForm }
-    if (!payload.password) delete payload.password
+    if (!payload.password?.trim()) delete payload.password
+    if (!payload.email?.trim()) delete payload.email
     if (!payload.tipo_professione) payload.tipo_professione = null
     payload.costo_orario = payload.costo_orario === '' || payload.costo_orario == null ? null : parseFloat(payload.costo_orario)
     updateMutation.mutate({ id: editando.id, data: payload })
@@ -198,10 +206,10 @@ export default function UtentiPage() {
             <input className="input-field" placeholder="Nome *" value={form.nome} onChange={e => set('nome', e.target.value)} />
             <input className="input-field" placeholder="Cognome *" value={form.cognome} onChange={e => set('cognome', e.target.value)} />
           </div>
-          <input className="input-field" type="email" placeholder="Email *" value={form.email} onChange={e => set('email', e.target.value)} />
+          <input className="input-field" type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Email * (sarà il nome per entrare)" value={form.email} onChange={e => set('email', e.target.value)} />
           <input className="input-field" type="tel" placeholder="Telefono" value={form.telefono} onChange={e => set('telefono', e.target.value)} />
           <div>
-            <input className="input-field" type="text" autoComplete="off" placeholder="Password *" value={form.password} onChange={e => set('password', e.target.value)} />
+            <input className="input-field" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Password *" value={form.password} onChange={e => set('password', e.target.value)} />
             <p className="text-xs text-gray-400 mt-1">Almeno 8 caratteri, una maiuscola e un numero</p>
           </div>
           <div>
@@ -258,10 +266,14 @@ export default function UtentiPage() {
             <input className="input-field" placeholder="Nome *" value={editForm.nome} onChange={e => setE('nome', e.target.value)} />
             <input className="input-field" placeholder="Cognome" value={editForm.cognome} onChange={e => setE('cognome', e.target.value)} />
           </div>
+          <div>
+            <label className="text-xs text-gray-500 mb-1 block">Email (per entrare nell'app)</label>
+            <input className="input-field" type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Email *" value={editForm.email} onChange={e => setE('email', e.target.value)} />
+          </div>
           <input className="input-field" type="tel" placeholder="Telefono" value={editForm.telefono} onChange={e => setE('telefono', e.target.value)} />
           <div className="space-y-2">
             <PasswordAttuale utenteId={editando.id} />
-            <input className="input-field" type="text" autoComplete="off" placeholder="Nuova password (lascia vuoto per non cambiare)" value={editForm.password} onChange={e => setE('password', e.target.value)} />
+            <input className="input-field" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Nuova password (lascia vuoto per non cambiare)" value={editForm.password} onChange={e => setE('password', e.target.value)} />
           </div>
           <div>
             <label className="text-xs text-gray-500 mb-1 block">Ruolo</label>
