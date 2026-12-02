@@ -18,7 +18,11 @@ export default function LoginPage() {
       sessionStorage.setItem('splash_login', '1')
       navigate('/')
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Credenziali errate')
+      const d = err.response?.data?.detail
+      const st = err.response?.status
+      toast.error(typeof d === 'string' && st !== 429 ? d
+        : st === 429 ? 'Troppi tentativi: riprova tra un minuto'
+        : !err.response ? 'Connessione assente, riprova' : 'Credenziali errate')
     } finally {
       setLoading(false)
     }
@@ -44,6 +48,9 @@ export default function LoginPage() {
               onChange={e => setEmail(e.target.value)}
               required
               autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
             />
           </div>
           <div>
@@ -56,6 +63,9 @@ export default function LoginPage() {
               onChange={e => setPassword(e.target.value)}
               required
               autoComplete="current-password"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
             />
           </div>
           <button type="submit" className="btn-primary w-full" disabled={loading}>

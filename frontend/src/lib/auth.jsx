@@ -20,7 +20,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const login = async (email, password) => {
-    const r = await api.post('/auth/login', { email, password })
+    const r = await api.post('/auth/login', { email: (email || '').trim().toLowerCase(), password })
     localStorage.setItem('token', r.data.access_token)
     if (r.data.refresh_token) localStorage.setItem('refresh_token', r.data.refresh_token)
     setUtente(r.data.utente)
