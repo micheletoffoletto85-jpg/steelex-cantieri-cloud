@@ -150,8 +150,7 @@ def lista_utenti_assegnabili(db: Session = Depends(get_db), user: Utente = Depen
     if user.ruolo not in (RuoloUtente.admin, *_RUOLI_STEELEX):
         raise HTTPException(status_code=403, detail="Non autorizzato")
     return db.query(Utente).filter(
-        Utente.attivo == True,
-        Utente.id != user.id  # esclude se stesso
+        Utente.attivo == True,  # anche se stessi e gli altri admin: è chi gestisce a scegliere il team
     ).order_by(Utente.cognome).all()
 
 class AssegnaBody(BaseModel):
@@ -171,9 +170,10 @@ def team_cantiere(cantiere_id: int, db: Session = Depends(get_db), user: Utente 
             membri.append(u)
     if cantiere.responsabile and cantiere.responsabile.id not in visti:
         membri.insert(0, cantiere.responsabile)
-    # Al cliente solo i contatti utili della squadra, mai gli altri clienti
+    # Al cliente solo i "contatti utili" scelti da chi gestisce il cantiere (mai gli altri clienti)
     if user.ruolo == RuoloUtente.cliente:
-        membri = [u for u in membri if u.ruolo != RuoloUtente.cliente]
+        scelti = _contatti_cliente(db, cantiere_id)
+        membri = [u for u in membri if u.id in scelti and u.ruolo != RuoloUtente.cliente]
     return sorted(membri, key=lambda u: (u.cognome or '', u.nome or ''))
 
 @router.get("/{cantiere_id}/artigiani", response_model=List[UtenteBase])
@@ -184,6 +184,39 @@ def lista_artigiani(cantiere_id: int, db: Session = Depends(get_db), user: Utent
     if not cantiere:
         raise HTTPException(status_code=404, detail="Cantiere non trovato")
     return cantiere.artigiani
+
+def _contatti_cliente(db: Session, cantiere_id: int) -> set:
+    from app.models.cantiere import cantiere_artigiani as ca
+    righe = db.execute(ca.select().where(ca.c.cantiere_id == cantiere_id, ca.c.contatto_cliente == True)).fetchall()
+    return {r.utente_id for r in righe}
+
+
+@router.get("/{cantiere_id}/contatti-cliente")
+def contatti_cliente(cantiere_id: int, db: Session = Depends(get_db), user: Utente = Depends(get_current_user)):
+    """Id dei membri del team scelti come contatti utili per il cliente."""
+    if user.ruolo not in (RuoloUtente.admin, *_RUOLI_STEELEX):
+        raise HTTPException(status_code=403, detail="Non autorizzato")
+    return sorted(_contatti_cliente(db, cantiere_id))
+
+
+class ContattoBody(BaseModel):
+    contatto_cliente: bool
+
+
+@router.patch("/{cantiere_id}/artigiani/{utente_id}")
+def imposta_contatto_cliente(cantiere_id: int, utente_id: int, body: ContattoBody,
+                             db: Session = Depends(get_db), user: Utente = Depends(get_current_user)):
+    """Mostra/nasconde al cliente i contatti di un membro del team."""
+    if user.ruolo not in (RuoloUtente.admin, *_RUOLI_STEELEX):
+        raise HTTPException(status_code=403, detail="Non autorizzato")
+    from app.models.cantiere import cantiere_artigiani as ca
+    res = db.execute(ca.update().where(ca.c.cantiere_id == cantiere_id, ca.c.utente_id == utente_id)
+                     .values(contatto_cliente=body.contatto_cliente))
+    if res.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Utente non nel team del cantiere")
+    db.commit()
+    return {"ok": True, "contatto_cliente": body.contatto_cliente}
+
 
 @router.post("/{cantiere_id}/artigiani", status_code=201)
 def assegna_artigiano(cantiere_id: int, body: AssegnaBody, db: Session = Depends(get_db), user: Utente = Depends(get_current_user)):
