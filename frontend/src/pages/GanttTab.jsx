@@ -56,9 +56,9 @@ async function esportaGanttPDF(fasi, salList, cantiere) {
   const oggi = dayjs().startOf('day')
   const dateFlat = fasi.flatMap(f => [f.data_inizio, f.data_fine_prevista, f.data_fine_reale].filter(Boolean).map(d => dayjs(d).startOf('day')))
     .filter(d => d.isValid())
-  const minFasiD = dateFlat.length ? dateFlat.reduce((a,b) => a.isBefore(b)?a:b).subtract(3,'day') : oggi
-  const minD = minFasiD.isBefore(oggi) ? minFasiD : oggi
-  const maxD = dateFlat.length ? dateFlat.reduce((a,b) => a.isAfter(b)?a:b).add(7,'day') : oggi.add(60,'day')
+  // Solo i giorni di lavoro: dal primo inizio all'ultima fine (niente giorni prima/dopo)
+  const minD = dateFlat.length ? dateFlat.reduce((a,b) => a.isBefore(b)?a:b) : oggi
+  const maxD = dateFlat.length ? dateFlat.reduce((a,b) => a.isAfter(b)?a:b) : oggi.add(60,'day')
   const totalDays = maxD.diff(minD,'day') + 1
   // Una data sbagliata su una fase (es. anno digitato male) può far esplodere il range
   // a decine di migliaia di giorni: il PDF impiegherebbe minuti o si pianterebbe il tab.
@@ -68,7 +68,9 @@ async function esportaGanttPDF(fasi, salList, cantiere) {
     return
   }
   const toX = d => d ? GANTT_X + Math.max(0, Math.min(GANTT_W, (dayjs(d).diff(minD,'day') / totalDays) * GANTT_W)) : null
-  const todayX = GANTT_X + Math.max(0, Math.min(GANTT_W, (oggi.diff(minD,'day') / totalDays) * GANTT_W))
+  // linea "oggi" solo se oggi cade dentro il periodo dei lavori
+  const todayX = (oggi.isBefore(minD) || oggi.isAfter(maxD)) ? -1
+    : GANTT_X + (oggi.diff(minD,'day') / totalDays) * GANTT_W
 
   const dayW = GANTT_W / totalDays
 
@@ -910,9 +912,9 @@ export function GanttChart({ fasi, salList, canWrite, onEdit, onDelete, onUpdate
   const { minData, maxData, totalDays } = useMemo(() => {
     const date = fasi.flatMap(f => [f.data_inizio, f.data_fine_prevista, f.data_fine_reale].filter(Boolean).map(d => dayjs(d)))
     if (date.length === 0) return { minData: oggi.subtract(7,'day'), maxData: oggi.add(60,'day'), totalDays: 67 }
-    const minFasi = date.reduce((a,b) => a.isBefore(b)?a:b).subtract(3,'day').startOf('day')
-    const min = minFasi.isBefore(oggi.subtract(7,'day')) ? minFasi : oggi.subtract(7,'day')
-    const max = date.reduce((a,b) => a.isAfter(b)?a:b).add(7,'day').startOf('day')
+    // Focus sui soli giorni di lavoro: dal primo inizio all'ultima fine delle fasi
+    const min = date.reduce((a,b) => a.isBefore(b)?a:b).startOf('day')
+    const max = date.reduce((a,b) => a.isAfter(b)?a:b).startOf('day')
     return { minData: min, maxData: max, totalDays: max.diff(min,'day') + 1 }
   }, [fasi])
 
@@ -922,7 +924,9 @@ export function GanttChart({ fasi, salList, canWrite, onEdit, onDelete, onUpdate
     : zoom
 
   const toPercent = d => d ? Math.max(0, Math.min(100, (dayjs(d).diff(minData,'day') / totalDays) * 100)) : null
-  const todayPct = Math.max(0, Math.min(100, (oggi.diff(minData,'day') / totalDays) * 100))
+  // linea "oggi" solo se oggi cade dentro il periodo dei lavori
+  const oggiDentro = !oggi.startOf('day').isBefore(minData) && !oggi.startOf('day').isAfter(maxData)
+  const todayPct = oggiDentro ? (oggi.startOf('day').diff(minData,'day') / totalDays) * 100 : null
 
   // Bande dei mesi (riga 1 header)
   const mesiLabels = useMemo(() => {
@@ -945,7 +949,7 @@ export function GanttChart({ fasi, salList, canWrite, onEdit, onDelete, onUpdate
     let cur = minData.startOf('week')
     let settN = 1
     let lastMonth = -1
-    while (cur.isBefore(maxData)) {
+    while (!cur.isAfter(maxData)) {
       const startPct = Math.max(0, (cur.diff(minData,'day') / totalDays) * 100)
       const endPct = Math.min(100, (cur.add(7,'day').diff(minData,'day') / totalDays) * 100)
       if (endPct > 0 && startPct < 100) {
@@ -1210,7 +1214,7 @@ export function GanttChart({ fasi, salList, canWrite, onEdit, onDelete, onUpdate
                   <span className="text-xs font-bold text-white px-2 truncate uppercase tracking-wider">{m.label}</span>
                 </div>
               ))}
-              <div className="absolute top-0 bottom-0 z-10" style={{ left: `${todayPct}%`, width: 2, background: '#1C1C1C' }} />
+              <div className="absolute top-0 bottom-0 z-10" style={{ left: `${todayPct ?? 0}%`, display: todayPct == null ? 'none' : undefined, width: 2, background: '#1C1C1C' }} />
             </div>
             {/* Spacer uguale alla colonna % del corpo — mantiene allineamento */}
             <div className="flex-shrink-0 w-14" style={{ background: '#1e293b' }} />
@@ -1245,7 +1249,7 @@ export function GanttChart({ fasi, salList, canWrite, onEdit, onDelete, onUpdate
                   </div>
                 ))
               }
-              <div className="absolute top-0 bottom-0 z-10" style={{ left: `${todayPct}%`, width: 2, background: '#1C1C1C' }}>
+              <div className="absolute top-0 bottom-0 z-10" style={{ left: `${todayPct ?? 0}%`, display: todayPct == null ? 'none' : undefined, width: 2, background: '#1C1C1C' }}>
                 <div className="absolute top-0.5 left-1 font-bold whitespace-nowrap" style={{ fontSize: 9, color: '#1C1C1C' }}>oggi</div>
               </div>
             </div>
@@ -1330,7 +1334,7 @@ export function GanttChart({ fasi, salList, canWrite, onEdit, onDelete, onUpdate
                   }
                   {/* 3. Linea oggi — arancione piena */}
                   <div className="absolute top-0 bottom-0 z-10"
-                    style={{ left:`${todayPct}%`, width:2, background:'#1C1C1C' }} />
+                    style={{ left:`${todayPct ?? 0}%`, display: todayPct == null ? 'none' : undefined, width:2, background:'#1C1C1C' }} />
 
                   {/* Barra fase con drag & resize */}
                   {width !== null && startPct !== null && (
