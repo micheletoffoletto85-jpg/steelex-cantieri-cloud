@@ -206,7 +206,7 @@ export default function Layout() {
               </div>
             )}
             <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/10 cursor-pointer group" onClick={handleLogout}>
-              <Avatar utente={utente} size={32} className="ring-1 ring-white/30" />
+              <Avatar utente={utente} size={32} className="ring-1 ring-white/30" ingrandibile={false} />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-white truncate">{utente?.nome} {utente?.cognome}</p>
                 <p className="text-xs text-gray-400 capitalize">{utente?.ruolo?.replace('_', ' ')}</p>
