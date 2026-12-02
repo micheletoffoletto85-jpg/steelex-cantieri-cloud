@@ -888,7 +888,9 @@ def aggiornamenti_cliente(cantiere_id: int, db: Session = Depends(get_db), user:
         ],
         "note_condivise": [
             {"id": n.id, "data": str(n.data), "testo": n.attivita or "",
-             "meteo": n.meteo or "", "fonte": n.fonte or "manuale"}
+             "meteo": n.meteo or "", "fonte": n.fonte or "manuale",
+             # le foto della nota condivisa le vede anche il cliente
+             "foto_urls": list(n.foto_urls or [])}
             for n in note
         ],
         "appuntamenti": [
@@ -2238,6 +2240,52 @@ def genera_pdf_preventivo(cantiere_id: int, prev_id: int, db: Session = Depends(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{nome_file}"'},
     )
+
+
+# ─── PREVENTIVO ACCETTATO VISTO DAL CLIENTE ──────────────────────────────────
+# Il cliente vede solo i preventivi ACCETTATI del suo cantiere: numero, data, totale
+# e il PDF (versione cliente). Mai costi, ricarichi o margini.
+
+def _computi_accettati(db: Session, cantiere_id: int):
+    prevs = db.query(PreventivoCantiere).filter(
+        PreventivoCantiere.cantiere_id == cantiere_id,
+        PreventivoCantiere.stato == StatoPreventivo.accettato,
+    ).all()
+    # prima il contratto (base), poi gli extra
+    prevs.sort(key=lambda p: (1 if (p.tipo or "base") == "extra" else 0, p.data or date.min, p.id))
+    return prevs
+
+
+def _pdf_computo_cliente(prev, cantiere):
+    from app import pdf_theme as T
+    numero = prev.numero or f"PRV-{prev.id:04d}"
+    buf = io.BytesIO()
+    T.build(buf, _flowables_preventivo(prev, cantiere, dettaglio=False), title=f"Preventivo {numero}")
+    buf.seek(0)
+    return buf.getvalue(), numero
+
+
+@router.get("/{cantiere_id}/preventivi-cliente")
+def preventivi_cliente(cantiere_id: int, db: Session = Depends(get_db), user: Utente = Depends(get_current_user)):
+    _check(cantiere_id, db, user)
+    return [{"id": f"e{p.id}", "numero": p.numero or f"PRV-{p.id:04d}",
+             "data": p.data.isoformat() if p.data else None,
+             "tipo": p.tipo or "base", "totale": p.totale or 0}
+            for p in _computi_accettati(db, cantiere_id)]
+
+
+@router.get("/{cantiere_id}/preventivi-cliente/{prev_id}/pdf")
+def pdf_preventivo_cliente(cantiere_id: int, prev_id: str, db: Session = Depends(get_db), user: Utente = Depends(get_current_user)):
+    """PDF del preventivo accettato (versione cliente, senza costi interni)."""
+    cantiere = _check(cantiere_id, db, user)
+    num = prev_id[1:] if prev_id[:1] == "e" else ""
+    p = next((x for x in _computi_accettati(db, cantiere_id) if num.isdigit() and x.id == int(num)), None)
+    if not p:
+        raise HTTPException(404, "Preventivo non trovato")
+    pdf, numero = _pdf_computo_cliente(p, cantiere)
+    nome = f"Preventivo_{str(numero).replace('/', '-')}.pdf"
+    return StreamingResponse(io.BytesIO(pdf), media_type="application/pdf",
+                             headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
 
 # ─── IMPORT SPESE DA EXCEL ────────────────────────────────────────────────────

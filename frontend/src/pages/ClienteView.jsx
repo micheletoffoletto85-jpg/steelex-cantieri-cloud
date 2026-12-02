@@ -6,7 +6,7 @@
  */
 import { useState, useRef, useEffect } from 'react'
 import { useQuery } from 'react-query'
-import { MapPin, Map, FileText, Calendar, Mic, ChevronDown, ChevronRight, CheckCircle2, Clock, AlertTriangle, PauseCircle, Users, Phone, Mail, Download } from 'lucide-react'
+import { MapPin, Map, FileText, Calendar, Mic, ChevronDown, ChevronRight, ChevronLeft, CheckCircle2, Clock, AlertTriangle, PauseCircle, Users, Phone, Mail, Download, Camera, X, Receipt } from 'lucide-react'
 import Miniatura from '../components/Miniatura'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -130,7 +130,49 @@ export default function ClienteView({ cantiere }) {
     { enabled: !!utente }
   )
 
+  // Galleria foto: solo quelle rese visibili al cliente dalla scheda Foto (filtro lato server)
+  const { data: fotoGalleria = [] } = useQuery(
+    ['foto-cliente', cantiereId],
+    () => api.get(`/cantieri/${cantiereId}/foto`).then(r => r.data),
+    { enabled: !!utente }
+  )
+
+  // Preventivi accettati (solo numero, data, totale e PDF per il cliente)
+  const { data: preventivi = [] } = useQuery(
+    ['preventivi-cliente', cantiereId],
+    () => api.get(`/cantieri/${cantiereId}/preventivi-cliente`).then(r => r.data),
+    { enabled: !!utente }
+  )
+
+  const [lightbox, setLightbox] = useState(null) // { urls, idx }
+  const [mostraTutteFoto, setMostraTutteFoto] = useState(false)
+  const [scaricoPdf, setScaricoPdf] = useState(null)
+
   const apiUrl = import.meta.env.VITE_API_URL || ''
+
+  // Tutte le foto condivise: galleria + foto delle note del diario condivise (senza doppioni)
+  const fotoCondivise = (() => {
+    const viste = new Set()
+    const out = []
+    for (const f of fotoGalleria) if (f.url && !viste.has(f.url)) { viste.add(f.url); out.push(f.url) }
+    for (const n of (agg?.note_condivise || [])) for (const u of (n.foto_urls || [])) if (u && !viste.has(u)) { viste.add(u); out.push(u) }
+    return out
+  })()
+  const fotoMostrate = mostraTutteFoto ? fotoCondivise : fotoCondivise.slice(0, 9)
+
+  const scaricaPreventivo = async (p) => {
+    setScaricoPdf(p.id)
+    try {
+      const r = await api.get(`/cantieri/${cantiereId}/preventivi-cliente/${p.id}/pdf`, { responseType: 'blob' })
+      const url = URL.createObjectURL(r.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `Preventivo ${String(p.numero).replaceAll('/', '-')}.pdf`
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 5000)
+    } catch { alert('Non è stato possibile scaricare il preventivo, riprova') }
+    finally { setScaricoPdf(null) }
+  }
 
   const avanzamento = agg?.avanzamento_globale ?? cantiere.avanzamento ?? 0
   const avanzamentoAnimato = useCountUp(avanzamento)
@@ -302,6 +344,15 @@ export default function ClienteView({ cantiere }) {
                 {n.fonte === 'voce' && <Mic size={10} className="text-red-400" />}
               </div>
               <p className="text-sm text-gray-700 leading-relaxed">{n.testo}</p>
+              {n.foto_urls?.length > 0 && (
+                <div className="flex gap-1.5 flex-wrap pt-1">
+                  {n.foto_urls.map((u, i) => (
+                    <button key={i} onClick={() => setLightbox({ urls: n.foto_urls, idx: i })}>
+                      <Miniatura url={u} className="w-16 h-16 object-cover rounded-lg border border-gray-100" alt="" />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
           {agg.note_condivise.length > 3 && (
@@ -314,6 +365,27 @@ export default function ClienteView({ cantiere }) {
         <div className="card text-center py-6 text-gray-400">
           <p className="text-sm">Nessun aggiornamento condiviso ancora.</p>
           <p className="text-xs mt-1 text-gray-300">Il responsabile di cantiere pubblicherà gli aggiornamenti qui.</p>
+        </div>
+      )}
+
+      {/* ── Foto condivise ── */}
+      {fotoCondivise.length > 0 && (
+        <div className="card space-y-3">
+          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-2">
+            <Camera size={13} /> Foto del cantiere ({fotoCondivise.length})
+          </p>
+          <div className="grid grid-cols-3 gap-1.5">
+            {fotoMostrate.map((u, i) => (
+              <button key={u} onClick={() => setLightbox({ urls: fotoCondivise, idx: i })} className="aspect-square">
+                <Miniatura url={u} className="w-full h-full object-cover rounded-lg" alt="" />
+              </button>
+            ))}
+          </div>
+          {fotoCondivise.length > 9 && (
+            <button onClick={() => setMostraTutteFoto(v => !v)} className="text-xs font-medium text-steelex-orange hover:underline">
+              {mostraTutteFoto ? 'Mostra meno' : `Vedi tutte (${fotoCondivise.length})`}
+            </button>
+          )}
         </div>
       )}
 
@@ -426,12 +498,39 @@ export default function ClienteView({ cantiere }) {
         </div>
       )}
 
-      {/* ── Documenti condivisi dall'amministrazione ── */}
-      {archivio.length > 0 && (
+      {/* ── Preventivo accettato ── */}
+      {preventivi.length > 0 && (
         <div className="card space-y-3">
+          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-2">
+            <Receipt size={13} /> {preventivi.length > 1 ? 'Preventivi accettati' : 'Preventivo accettato'}
+          </p>
+          {preventivi.map(p => (
+            <div key={p.id} className="flex items-center gap-3 px-3 py-2.5 bg-gray-50 rounded-xl border border-gray-100">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-gray-800 text-sm truncate">
+                  {p.tipo === 'extra' ? 'Lavori extra' : 'Preventivo'} n. {p.numero}
+                </p>
+                <p className="text-xs text-gray-400">
+                  {p.data ? dayjs(p.data).format('DD/MM/YYYY') + ' · ' : ''}{euro(p.totale)} IVA incl.
+                </p>
+              </div>
+              <button onClick={() => scaricaPreventivo(p)} disabled={scaricoPdf === p.id}
+                className="flex items-center gap-1.5 text-sm font-medium text-white bg-steelex-orange rounded-lg px-3 py-2 disabled:opacity-60">
+                <Download size={15} /> {scaricoPdf === p.id ? 'Scarico…' : 'PDF'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ── Documenti condivisi dall'amministrazione (sempre visibile) ── */}
+      <div className="card space-y-3">
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-2">
             <FileText size={13} /> Documenti
           </p>
+          {archivio.length === 0 && (
+            <p className="text-sm text-gray-400">Nessun documento condiviso per ora.</p>
+          )}
           <div className="space-y-1.5">
             {archivio.map(doc => {
               const fileUrl = doc.file_url?.startsWith('http') ? doc.file_url : `${apiUrl}${doc.file_url}`
@@ -448,8 +547,40 @@ export default function ClienteView({ cantiere }) {
               )
             })}
           </div>
-        </div>
+      </div>
+
+      {lightbox && <LightboxCliente {...lightbox} onClose={() => setLightbox(null)}
+        onIdx={idx => setLightbox(lb => ({ ...lb, idx }))} />}
+    </div>
+  )
+}
+
+const euro = v => (Number(v) || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' })
+
+// Foto a schermo intero, scorribile con frecce o tastiera
+function LightboxCliente({ urls, idx, onClose, onIdx }) {
+  useEffect(() => {
+    const h = e => {
+      if (e.key === 'Escape') onClose()
+      if (e.key === 'ArrowRight') onIdx(Math.min(idx + 1, urls.length - 1))
+      if (e.key === 'ArrowLeft') onIdx(Math.max(idx - 1, 0))
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [idx, urls.length, onClose, onIdx])
+  return (
+    <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center" onClick={onClose}>
+      <button onClick={onClose} className="absolute top-4 right-4 text-white bg-black/50 rounded-full p-2"><X size={24} /></button>
+      {idx > 0 && (
+        <button onClick={e => { e.stopPropagation(); onIdx(idx - 1) }}
+          className="absolute left-2 top-1/2 -translate-y-1/2 text-white bg-black/50 rounded-full p-2"><ChevronLeft size={28} /></button>
       )}
+      {idx < urls.length - 1 && (
+        <button onClick={e => { e.stopPropagation(); onIdx(idx + 1) }}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-white bg-black/50 rounded-full p-2"><ChevronRight size={28} /></button>
+      )}
+      <img src={urls[idx]} alt="" className="max-w-[95vw] max-h-[88vh] object-contain" onClick={e => e.stopPropagation()} />
+      {urls.length > 1 && <p className="absolute bottom-4 text-white/70 text-sm">{idx + 1} / {urls.length}</p>}
     </div>
   )
 }

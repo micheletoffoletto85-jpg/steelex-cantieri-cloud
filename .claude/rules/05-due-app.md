@@ -23,9 +23,10 @@ Esistono DUE app distinte e completamente separate. Non mescolare mai codice, gr
 ---
 
 ## Ordine di lavoro per ogni modifica funzionale
-1. **Prima** implementa su STEELEX (`C:\steelex-cantieri-cloud`)
-2. **Poi** porta la stessa modifica su FR (`C:\fontana-raffaele-cantieri`)
-3. **Adatta** il branding: colori, loghi e stili FR sono diversi da STEELEX
+(Deciso da Michele il 02/12/2026: lui lavora e prova su FR, quindi FR è l'app di riferimento.)
+1. **Prima** implementa su FR (`C:\fontana-raffaele-cantieri`) — è l'app che Michele usa e controlla
+2. **Poi** riporta la stessa modifica su STEELEX (`C:\steelex-cantieri-cloud`), mai il contrario
+3. **Adatta** il branding: colori, loghi e stili STEELEX sono diversi da FR
 4. **Mai** copiare file di grafica da un repo all'altro
 
 ## Deploy
@@ -36,7 +37,7 @@ Esistono DUE app distinte e completamente separate. Non mescolare mai codice, gr
 
 ## Sincronizzazione (OBBLIGATORIA — le due app non devono mai perdere pezzi)
 - **Ogni modifica funzionale vive identica su entrambe le app.** Non chiudere un task
-  con una sola app fatta: STEELEX prima, FR subito dopo (branding adattato).
+  con una sola app fatta: FR prima, STEELEX subito dopo (branding adattato).
 - **Dopo ogni push su `master`**, allineare subito il checkout principale di ENTRAMBI
   i repo (i worktree tengono `master` bloccato e lo lasciano indietro):
   - `git -C C:/steelex-cantieri-cloud merge --ff-only origin/master`
