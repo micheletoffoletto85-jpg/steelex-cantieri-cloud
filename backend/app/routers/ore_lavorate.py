@@ -219,10 +219,28 @@ def report_pdf(mese: Optional[str] = None, utente_id: Optional[int] = None,
     _chiudi_operatore()
     data_tab.append(["", "TOTALE GENERALE", str(tot_gen_gg), _f(tot_gen_ore) + " h"])
 
-    n_body = len(data_tab) - 2   # esclusa header + riga totale generale
-    t = Table(data_tab, colWidths=[52*mm, 68*mm, 22*mm, 26*mm], repeatRows=1)
-    st = T.data_table_style(n_body, has_totals=True, total_rows=1)
+    # Testi lunghi (operatore, cantiere) dentro Paragraph: vanno a capo invece di
+    # sovrapporsi alle colonne vicine. Larghezze = area utile A4 (178 mm).
+    from xml.sax.saxutils import escape as _esc
+    from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib import colors as _c
+    st_cell = S["cell"]
+    st_cell_b = ParagraphStyle("ore_cell_b", parent=S["cell"], fontName=T.FONT_SB)
+    st_cell_tot = ParagraphStyle("ore_cell_tot", parent=S["cell"], fontName=T.FONT_SB,
+                                 fontSize=9, leading=11.5, textColor=_c.white)
+
+    def _p(txt, style=st_cell):
+        return Paragraph(_esc(str(txt or "")).replace("\n", "<br/>"), style)
+
+    n_body = len(data_tab) - 2   # esclusa header + riga totale generale
+    for i in range(1, len(data_tab)):
+        stile = st_cell_tot if i == len(data_tab) - 1 else (st_cell_b if i in span_rows else st_cell)
+        data_tab[i][0] = _p(data_tab[i][0], stile)
+        data_tab[i][1] = _p(data_tab[i][1], stile)
+    t = Table(data_tab, colWidths=[56*mm, 78*mm, 20*mm, 24*mm], repeatRows=1, hAlign="LEFT")
+    st = T.data_table_style(n_body, has_totals=True, total_rows=1)
+    st.add("FONTNAME", (0, 1), (-1, n_body), T.FONT)
+    st.add("FONTSIZE", (0, 1), (-1, -1), 8.5)
     for rr in span_rows:
         st.add("BACKGROUND", (0, rr), (-1, rr), T.BG_SOFT)
         st.add("FONTNAME", (0, rr), (-1, rr), T.FONT_SB)
@@ -237,20 +255,27 @@ def report_pdf(mese: Optional[str] = None, utente_id: Optional[int] = None,
     for r in rows:
         per_op.setdefault(r["operatore"], []).append(r)
 
+    def _descr(x):
+        # testo completo; tetto alto solo per non superare l'altezza di una pagina
+        d = (x["descrizione"] or "").strip()
+        return d if len(d) <= 2500 else d[:2500].rsplit(" ", 1)[0] + " …"
+
     for op in sorted(per_op, key=str.lower):
-        righe_op = per_op[op]
+        righe_op = sorted(per_op[op], key=lambda x: (x["data"], x["id"]))   # in ordine di data
         tot_op = sum(float(x["ore"]) for x in righe_op)
-        story.append(Paragraph(f"{op}  —  {_f(tot_op)} h", S["value_b"]))
+        story.append(Paragraph(_esc(f"{op}  —  {_f(tot_op)} h"), S["value_b"]))
         dett = [["Data", "Cantiere", "Ore", "Dettaglio operazioni"]]
         for x in righe_op:
             dett.append([
                 x["data"].strftime("%d/%m/%Y") if hasattr(x["data"], "strftime") else str(x["data"]),
-                x["cantiere_nome"] or "— ufficio —",
+                _p(x["cantiere_nome"] or "— ufficio —"),
                 _f(x["ore"]),
-                Paragraph((x["descrizione"] or "").strip()[:400], S["cell"]),
+                _p(_descr(x)),
             ])
-        dt = Table(dett, colWidths=[20*mm, 44*mm, 14*mm, 90*mm], repeatRows=1)
+        dt = Table(dett, colWidths=[19*mm, 44*mm, 14*mm, 101*mm], repeatRows=1, hAlign="LEFT")
         dst = T.data_table_style(len(dett) - 1)
+        dst.add("FONTNAME", (0, 1), (-1, -1), T.FONT)
+        dst.add("FONTSIZE", (0, 1), (-1, -1), 8)
         dst.add("ALIGN", (2, 0), (2, -1), "RIGHT")
         dt.setStyle(dst)
         story.append(dt)
