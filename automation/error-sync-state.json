@@ -1,6 +1,6 @@
 {
   "since_id_steelex": 48,
-  "since_id_fr": 442,
+  "since_id_fr": 446,
   "deleted_id_steelex": 43,
   "deleted_id_fr": 169,
   "pending": {
@@ -3064,6 +3064,50 @@
         "messaggio": "Sezione riservata a commerciali e amministrazione",
         "url_pagina": "/commerciale/preventivi/36",
         "dettagli": "{\"detail\":\"Sezione riservata a commerciali e amministrazione\"}"
+      },
+      {
+        "id": 443,
+        "creato_il": "2026-12-02T22:58:13.009847+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/trascrivi",
+        "metodo": "POST",
+        "status_code": 422,
+        "messaggio": "[server] Trascrizione rifiutata da OpenAI — dettagli tecnici",
+        "url_pagina": "server",
+        "dettagli": "{\"errore_openai\": \"Error code: 400 - {'error': {'message': 'Audio file is too short. Minimum audio length is 0.1 seconds.', 'type': 'invalid_request_error', 'param': 'file', 'code': 'audio_too_short'}, 'usage': {'type': 'duration', 'seconds': 0}}\", \"filename\": \"rapportino.webm\", \"content_type\": \"audio/webm;codecs=opus\", \"byte\": 494014, \"inizio_file_hex\": \"1a45dfa39f4286810142f7810142f281\", \"ffprobe\": \"stream|codec_name=opus|sample_rate=48000|channels=1\\nformat|format_name=matroska,webm|duration=N/A|bit_rate=N/A\", \"audio_url\": \"https://pub-0c59919c8cbd41d9ac7d1e3950d7609f.r2.dev/rapportini/audio_falliti/11e2c565-b3a4-4c87-9d92-0f65fa50285c.webm\"}"
+      },
+      {
+        "id": 444,
+        "creato_il": "2026-12-02T22:58:18.981105+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/trascrivi",
+        "metodo": "POST",
+        "status_code": 422,
+        "messaggio": "Formato audio non supportato — la registrazione è stata salvata per l'ufficio. Riprova, oppure scrivi il rapportino a mano",
+        "url_pagina": "/",
+        "dettagli": "{\"detail\":\"Formato audio non supportato — la registrazione è stata salvata per l'ufficio. Riprova, oppure scrivi il rapportino a mano\"}"
+      },
+      {
+        "id": 445,
+        "creato_il": "2026-12-03T10:35:42.202112+00:00",
+        "ruolo": "commerciale",
+        "endpoint": "/commerciale/preventivi/42",
+        "metodo": "PUT",
+        "status_code": 409,
+        "messaggio": "Preventivo non più modificabile",
+        "url_pagina": "/commerciale/preventivi/42",
+        "dettagli": "{\"detail\":\"Preventivo non più modificabile\"}"
+      },
+      {
+        "id": 446,
+        "creato_il": "2026-12-03T10:55:51.855315+00:00",
+        "ruolo": "cliente",
+        "endpoint": "/cantieri/50/foto",
+        "metodo": "GET",
+        "status_code": 403,
+        "messaggio": "Accesso negato al cantiere",
+        "url_pagina": "/",
+        "dettagli": "{\"detail\":\"Accesso negato al cantiere\"}"
       }
     ]
   }
