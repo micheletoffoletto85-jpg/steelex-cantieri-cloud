@@ -1,26 +1,40 @@
-import { Outlet, NavLink, useNavigate } from 'react-router-dom'
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { LayoutDashboard, HardHat, LogOut, Menu, X, Users, Bell, BellOff, Star, BookUser, ClipboardList, CalendarDays, AlertTriangle, StickyNote, LayoutGrid, Clock, UserCog } from 'lucide-react'
+import { LayoutDashboard, HardHat, LogOut, Menu, X, Users, Bell, BellOff, Star, BookUser, ClipboardList, CalendarDays, AlertTriangle, StickyNote, LayoutGrid, Clock, UserCog, ChevronDown, Settings, Wrench } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useQuery } from 'react-query'
 import { registraPushNotifications, disattivaPushNotifications, supportaNotifiche, risincronizzaPush } from '../lib/push'
 import api from '../lib/api'
 import Avatar from './Avatar'
 
-// Ordine per flusso di lavoro: operatività quotidiana → anagrafiche → amministrazione
-const navItems = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/cantieri', label: 'Cantieri', icon: HardHat, roles: ['admin','capo_cantiere','capo_cantiere_sub','direzione_lavori','amministrazione','architetto','responsabile_sicurezza','artigiano','fornitore','cliente'] },
-  { to: '/gantt-operatori', label: 'Gantt Operatori', icon: LayoutGrid, roles: ['admin','capo_cantiere','capo_cantiere_sub','amministrazione'] },
-  { to: '/rapportini', label: 'Rapportini', icon: ClipboardList, roles: ['admin','capo_cantiere','capo_cantiere_sub','direzione_lavori','amministrazione','artigiano'] },
-  { to: '/ore-lavorate', label: 'Ore Lavorate', icon: Clock, roles: ['admin', 'amministrazione', 'artigiano', 'operativo', 'capo_cantiere', 'capo_cantiere_sub'] },
-  { to: '/artigiani', label: 'Rubrica', icon: BookUser, roles: ['admin','capo_cantiere','capo_cantiere_sub','direzione_lavori','amministrazione'] },
-  { to: '/appunti', label: 'Appunti', icon: StickyNote, roles: ['admin', 'amministrazione'] },
-  { to: '/utenti', label: 'Utenti', icon: Users, adminOnly: true },
-  { to: '/error-log', label: 'Error Log', icon: AlertTriangle, adminOnly: true },
+// Menù raggruppato per area: le voci sciolte in cima (Dashboard, Cantieri) e in
+// fondo (account) restano sempre visibili, le altre stanno in gruppi richiudibili.
+const navGruppi = [
+  { id: 'principale', items: [
+    { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/cantieri', label: 'Cantieri', icon: HardHat, roles: ['admin','capo_cantiere','capo_cantiere_sub','direzione_lavori','amministrazione','architetto','responsabile_sicurezza','artigiano','fornitore','cliente'] },
+  ]},
+  { id: 'squadre', titolo: 'Squadre e ore', icon: Wrench, items: [
+    { to: '/gantt-operatori', label: 'Gantt Operatori', icon: LayoutGrid, roles: ['admin','capo_cantiere','capo_cantiere_sub','amministrazione'] },
+    { to: '/rapportini', label: 'Rapportini', icon: ClipboardList, roles: ['admin','capo_cantiere','capo_cantiere_sub','direzione_lavori','amministrazione','artigiano'] },
+    { to: '/ore-lavorate', label: 'Ore Lavorate', icon: Clock, roles: ['admin', 'amministrazione', 'artigiano', 'operativo', 'capo_cantiere', 'capo_cantiere_sub'] },
+  ]},
+  { id: 'ufficio', titolo: 'Rubrica e appunti', icon: BookUser, items: [
+    { to: '/artigiani', label: 'Rubrica', icon: BookUser, roles: ['admin','capo_cantiere','capo_cantiere_sub','direzione_lavori','amministrazione'] },
+    { to: '/appunti', label: 'Appunti', icon: StickyNote, roles: ['admin', 'amministrazione'] },
+  ]},
+  { id: 'admin', titolo: 'Amministrazione', icon: Settings, items: [
+    { to: '/utenti', label: 'Utenti', icon: Users, adminOnly: true },
+    { to: '/error-log', label: 'Error Log', icon: AlertTriangle, adminOnly: true },
+  ]},
   // Per tutti: preferenze personali (quali notifiche ricevere)
-  { to: '/account', label: 'Il mio account', icon: UserCog },
+  { id: 'account', items: [
+    { to: '/account', label: 'Il mio account', icon: UserCog },
+  ]},
 ]
+
+// Con poche voci (operativi, clienti, fornitori…) i gruppi sarebbero solo ingombro
+const SOGLIA_GRUPPI = 7
 
 function filtraNav(items, utente) {
   const isOperativo = utente?.ruolo === 'artigiano' && utente?.tipo_professione === 'Operativo Interno'
@@ -32,6 +46,69 @@ function filtraNav(items, utente) {
     // operativo interno: dashboard (registrazione rapportini) + registro ore personali
     if (isOperativo) return i.to === '/' || i.to === '/ore-lavorate' || i.to === '/account'
     return true
+  })
+}
+
+// true se il percorso attuale corrisponde alla voce (stessa logica di NavLink)
+const voceAttiva = (to, end, path) => end ? path === to : (path === to || path.startsWith(to + '/'))
+
+function MenuNav({ utente, nonLette, mobile, onNaviga }) {
+  const { pathname } = useLocation()
+  const gruppi = navGruppi
+    .map(g => ({ ...g, items: filtraNav(g.items, utente) }))
+    .filter(g => g.items.length)
+  const totale = gruppi.reduce((n, g) => n + g.items.length, 0)
+  const raggruppa = totale >= SOGLIA_GRUPPI
+
+  // Gruppi aperti: ricordati sul dispositivo; quello della pagina attuale è sempre aperto
+  const [aperti, setAperti] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('menu_gruppi_aperti')) || {} } catch { return {} }
+  })
+  const toggle = id => setAperti(a => {
+    const n = { ...a, [id]: !a[id] }
+    try { localStorage.setItem('menu_gruppi_aperti', JSON.stringify(n)) } catch {}
+    return n
+  })
+
+  const classeVoce = ({ isActive }) => mobile
+    ? `flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors ${isActive ? 'bg-steelex-orange text-white' : 'text-gray-700 hover:bg-gray-100'}`
+    : `flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-colors text-sm ${isActive ? 'bg-steelex-orange text-white shadow-sm' : 'text-gray-300 hover:bg-white/10 hover:text-white'}`
+
+  const voce = ({ to, label, icon: Icon, end }, rientrata) => (
+    <NavLink key={to} to={to} end={end} onClick={onNaviga}
+      className={p => `${classeVoce(p)} ${rientrata ? (mobile ? 'pl-6' : 'pl-5') : ''}`}>
+      <div className="relative">
+        {!mobile && to === '/account' ? <Avatar utente={utente} size={22} ingrandibile={false} /> : <Icon size={mobile ? 20 : 18} />}
+        {!mobile && to === '/' && nonLette > 0 && (
+          <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-red-500 rounded-full text-white text-[9px] font-bold flex items-center justify-center">
+            {nonLette > 9 ? '9+' : nonLette}
+          </span>
+        )}
+      </div>
+      {label}
+    </NavLink>
+  )
+
+  if (!raggruppa) return gruppi.flatMap(g => g.items).map(i => voce(i, false))
+
+  return gruppi.map(g => {
+    if (!g.titolo) return <div key={g.id} className="space-y-1">{g.items.map(i => voce(i, false))}</div>
+    const contieneAttiva = g.items.some(i => voceAttiva(i.to, i.end, pathname))
+    const aperto = contieneAttiva || !!aperti[g.id]
+    const IconaG = g.icon
+    return (
+      <div key={g.id} className="space-y-1">
+        <button type="button" onClick={() => !contieneAttiva && toggle(g.id)}
+          className={`w-full flex items-center gap-3 px-3 rounded-lg font-semibold transition-colors ${
+            mobile ? 'py-3 text-sm text-gray-500 hover:bg-gray-100' : 'py-2 text-xs text-gray-400 hover:bg-white/10 hover:text-white'
+          } ${contieneAttiva ? (mobile ? 'text-gray-800' : 'text-white') : ''}`}>
+          <IconaG size={mobile ? 18 : 16} />
+          <span className="flex-1 text-left">{g.titolo}</span>
+          <ChevronDown size={16} className={`transition-transform ${aperto ? 'rotate-180' : ''} ${contieneAttiva ? 'opacity-30' : ''}`} />
+        </button>
+        {aperto && g.items.map(i => voce(i, true))}
+      </div>
+    )
   })
 }
 
@@ -98,16 +175,8 @@ export default function Layout() {
 
       {/* Menu mobile */}
       {menuOpen && (
-        <div className="sm:hidden absolute top-14 left-0 right-0 bg-white border-b border-gray-200 p-3 z-40 flex flex-col gap-1 shadow-lg">
-          {filtraNav(navItems, utente).map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} onClick={() => setMenuOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors ${isActive ? 'bg-steelex-orange text-white' : 'text-gray-700 hover:bg-gray-100'}`
-              }>
-              <Icon size={20} />
-              {label}
-            </NavLink>
-          ))}
+        <div className="sm:hidden absolute top-14 left-0 right-0 bg-white border-b border-gray-200 p-3 z-40 flex flex-col gap-1 shadow-lg max-h-[calc(100vh-4rem)] overflow-y-auto">
+          <MenuNav utente={utente} nonLette={nonLette} mobile onNaviga={() => setMenuOpen(false)} />
         </div>
       )}
 
@@ -124,26 +193,7 @@ export default function Layout() {
 
           {/* Nav */}
           <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-            {filtraNav(navItems, utente).map(({ to, label, icon: Icon, end }) => (
-              <NavLink key={to} to={to} end={end}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-colors text-sm ${
-                    isActive
-                      ? 'bg-steelex-orange text-white shadow-sm'
-                      : 'text-gray-300 hover:bg-white/10 hover:text-white'
-                  }`
-                }>
-                <div className="relative">
-                  {to === '/account' ? <Avatar utente={utente} size={22} ingrandibile={false} /> : <Icon size={18} />}
-                  {to === '/' && nonLette > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-red-500 rounded-full text-white text-[9px] font-bold flex items-center justify-center">
-                      {nonLette > 9 ? '9+' : nonLette}
-                    </span>
-                  )}
-                </div>
-                {label}
-              </NavLink>
-            ))}
+            <MenuNav utente={utente} nonLette={nonLette} />
           </nav>
 
           {/* Footer sidebar: utente + azioni */}
