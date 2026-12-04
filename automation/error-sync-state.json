@@ -1,6 +1,6 @@
 {
   "since_id_steelex": 48,
-  "since_id_fr": 446,
+  "since_id_fr": 449,
   "deleted_id_steelex": 43,
   "deleted_id_fr": 169,
   "pending": {
@@ -3108,6 +3108,39 @@
         "messaggio": "Accesso negato al cantiere",
         "url_pagina": "/",
         "dettagli": "{\"detail\":\"Accesso negato al cantiere\"}"
+      },
+      {
+        "id": 447,
+        "creato_il": "2026-12-04T06:39:02.535425+00:00",
+        "ruolo": "admin",
+        "endpoint": "/rapportini/358/valida",
+        "metodo": "PUT",
+        "status_code": 409,
+        "messaggio": "Questo rapportino parla di più cantieri: usa «Dividi per cantiere», altrimenti le ore degli altri cantieri vanno perse",
+        "url_pagina": "/rapportini",
+        "dettagli": "{\"detail\":\"Questo rapportino parla di più cantieri: usa «Dividi per cantiere», altrimenti le ore degli altri cantieri vanno perse\"}"
+      },
+      {
+        "id": 448,
+        "creato_il": "2026-12-04T07:26:49.740508+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/invia",
+        "metodo": "POST",
+        "status_code": null,
+        "messaggio": "Timeout client dopo 60000ms",
+        "url_pagina": "/",
+        "dettagli": "{\"code\":\"ECONNABORTED\",\"message\":\"timeout of 60000ms exceeded\"}"
+      },
+      {
+        "id": 449,
+        "creato_il": "2026-12-04T07:27:52.580784+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/invia",
+        "metodo": "POST",
+        "status_code": null,
+        "messaggio": "Timeout client dopo 60000ms",
+        "url_pagina": "/",
+        "dettagli": "{\"code\":\"ECONNABORTED\",\"message\":\"timeout of 60000ms exceeded\"}"
       }
     ]
   }
