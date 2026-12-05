@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
-import { ArrowLeft, Edit2, Save, X, MapPin, Calendar, Euro, BookOpen, Plus, Trash2, Camera, CheckCircle2, Mic, MicOff, Loader2, Languages, Map, Upload, FileText, FileImage, FileSpreadsheet, FileArchive, PencilRuler, AlertTriangle, Wrench, BarChart2, Users, UserPlus, UserMinus, FolderOpen, ClipboardCheck, Clock, Download, ThumbsUp, ThumbsDown, MessageSquare, CheckCheck, AlertCircle, HardHat, Minus, Pen, Type, Eraser, RotateCcw, Images, ChevronLeft, ChevronRight, Eye, EyeOff, ChevronUp, ChevronDown, Check, Flag, Phone } from 'lucide-react'
+import { ArrowLeft, Edit2, Save, X, MapPin, Calendar, Euro, BookOpen, Plus, Trash2, Camera, CheckCircle2, Mic, MicOff, Loader2, Languages, Map, Upload, FileText, FileImage, FileSpreadsheet, FileArchive, PencilRuler, AlertTriangle, Wrench, BarChart2, Users, UserPlus, UserMinus, FolderOpen, ClipboardCheck, Clock, Download, ThumbsUp, ThumbsDown, MessageSquare, CheckCheck, AlertCircle, HardHat, Minus, Pen, Type, Eraser, RotateCcw, Images, ChevronLeft, ChevronRight, Eye, EyeOff, ChevronUp, ChevronDown, Check, Flag, Phone, Search, MoveRight } from 'lucide-react'
 import EconomiaTab from './EconomiaTab'
 import ChiusuraTab from './ChiusuraTab'
 import MisureTab from './MisureTab'
@@ -3064,6 +3064,8 @@ function FotoTab({ cantiereId, utente }) {
   const [selIdx, setSelIdx] = useState(null)
   const [editMode, setEditMode] = useState(false)
   const [confermaEliminaId, setConfermaEliminaId] = useState(null)
+  const [selezionate, setSelezionate] = useState([])     // id foto da spostare
+  const [scegliCantiere, setScegliCantiere] = useState(false)
   const fileRef = useRef(null)
 
   const { data: foto = [], isLoading } = useQuery(
@@ -3131,6 +3133,19 @@ function FotoTab({ cantiereId, utente }) {
     }
   }
 
+  const selezionaFoto = id => setSelezionate(sel => sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id])
+  const spostaFoto = async (dest) => {
+    try {
+      const r = await api.post(`/cantieri/${cantiereId}/foto/sposta`, { foto_ids: selezionate, cantiere_id: dest.id })
+      qc.setQueryData(['foto-cantiere', cantiereId], old => (old || []).filter(f => !selezionate.includes(f.id)))
+      qc.invalidateQueries(['foto-cantiere', dest.id])
+      toast.success(`${r.data.spostate} ${r.data.spostate === 1 ? 'foto spostata' : 'foto spostate'} in ${r.data.cantiere}`)
+      setSelezionate([]); setScegliCantiere(false)
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || 'Foto non spostate')
+    }
+  }
+
   if (isLoading) return <div className="text-center py-10 text-gray-400">Caricamento...</div>
 
   return (
@@ -3143,7 +3158,7 @@ function FotoTab({ cantiereId, utente }) {
         </div>
         <div className="flex items-center gap-2">
           {canCura && foto.length > 0 && (
-            <button onClick={() => { setEditMode(v => !v); setConfermaEliminaId(null) }}
+            <button onClick={() => { setEditMode(v => !v); setConfermaEliminaId(null); setSelezionate([]) }}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${editMode ? 'bg-steelex-orange text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
               {editMode ? <><Check size={15} /> Fatto</> : <><Edit2 size={15} /> Modifica</>}
             </button>
@@ -3171,11 +3186,27 @@ function FotoTab({ cantiereId, utente }) {
           <p className="text-xs mt-1">Le foto caricate qui formano la galleria del cantiere</p>
         </div>
       ) : editMode ? (
-        /* ── Modalità modifica: riordino, visibilità cliente, eliminazione ── */
+        /* ── Modalità modifica: riordino, visibilità cliente, eliminazione, sposta ── */
         <div className="space-y-2">
+          <div className="flex items-center gap-2 bg-gray-50 rounded-xl p-2">
+            <button onClick={() => {
+                const ids = fotoPagina.map(f => f.id)
+                const tutte = ids.every(id => selezionate.includes(id))
+                setSelezionate(sel => tutte ? sel.filter(x => !ids.includes(x)) : [...new Set([...sel, ...ids])])
+              }}
+              className="px-3 h-10 rounded-lg text-sm font-medium bg-white border border-gray-200 text-gray-700">
+              {fotoPagina.every(f => selezionate.includes(f.id)) ? 'Deseleziona pagina' : 'Seleziona pagina'}
+            </button>
+            <button onClick={() => setScegliCantiere(true)} disabled={!selezionate.length}
+              className="flex-1 h-10 rounded-lg text-sm font-semibold bg-steelex-orange text-white flex items-center justify-center gap-1.5 disabled:opacity-40">
+              <MoveRight size={16} /> Sposta{selezionate.length ? ` ${selezionate.length}` : ''} in altro cantiere
+            </button>
+          </div>
           {fotoPagina.map((f, j) => { const i = inizio + j; return (
-            <div key={f.id} className="card flex items-center gap-3 py-2.5">
-              <div className="w-14 h-14 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0">
+            <div key={f.id} className={`card flex items-center gap-3 py-2.5 ${selezionate.includes(f.id) ? 'ring-2 ring-steelex-orange' : ''}`}>
+              <input type="checkbox" checked={selezionate.includes(f.id)} onChange={() => selezionaFoto(f.id)}
+                className="w-5 h-5 flex-shrink-0 accent-steelex-orange" aria-label="Seleziona foto" />
+              <div className="w-14 h-14 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0" onClick={() => selezionaFoto(f.id)}>
                 <AuthImage url={f.url} miniatura className="w-full h-full object-cover" />
               </div>
               <div className="flex-1 min-w-0">
@@ -3229,6 +3260,11 @@ function FotoTab({ cantiereId, utente }) {
 
       {foto.length > 0 && <Paginazione pagina={pagina} totale={foto.length} onCambia={setPagina} />}
 
+      {scegliCantiere && (
+        <ScegliCantiereFoto cantiereId={cantiereId} quante={selezionate.length}
+          onScegli={spostaFoto} onClose={() => setScegliCantiere(false)} />
+      )}
+
       {/* Lightbox navigabile */}
       {!editMode && selIdx !== null && foto[selIdx] && (
         <LightboxNav
@@ -3259,6 +3295,50 @@ function FotoTab({ cantiereId, utente }) {
 
 // Lightbox navigabile con frecce prev/next
 // urls: string[] — indice corrente; onClose; onSetIdx
+// Scelta del cantiere in cui spostare le foto selezionate
+function ScegliCantiereFoto({ cantiereId, quante, onScegli, onClose }) {
+  const [cerca, setCerca] = useState('')
+  const [invio, setInvio] = useState(null)
+  const { data: cantieri = [], isLoading } = useQuery('cantieri-sposta-foto',
+    () => api.get('/cantieri').then(r => r.data), { staleTime: 120000 })
+  const ordine = { attivo: 0, in_corso: 0, preventivo: 1 }
+  const lista = cantieri
+    .filter(c => c.id !== Number(cantiereId))
+    .filter(c => !cerca || `${c.nome} ${c.cliente || ''} ${c.citta || ''}`.toLowerCase().includes(cerca.toLowerCase()))
+    .sort((a, b) => (ordine[a.stato] ?? 2) - (ordine[b.stato] ?? 2) || (a.nome || '').localeCompare(b.nome || ''))
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center" onClick={onClose}>
+      <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 space-y-3 max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-gray-900">Sposta {quante} {quante === 1 ? 'foto' : 'foto'} in…</h3>
+          <button onClick={onClose} className="p-2 text-gray-400"><X size={20} /></button>
+        </div>
+        <div className="relative">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input autoFocus value={cerca} onChange={e => setCerca(e.target.value)} placeholder="Cerca cantiere o cliente…"
+            className="w-full h-11 pl-9 pr-3 border border-gray-200 rounded-lg text-sm" />
+        </div>
+        <div className="overflow-y-auto -mx-1 px-1 space-y-1.5 flex-1">
+          {isLoading && <p className="text-sm text-gray-400">Caricamento…</p>}
+          {!isLoading && lista.length === 0 && <p className="text-sm text-gray-400">Nessun cantiere trovato</p>}
+          {lista.map(c => (
+            <button key={c.id} disabled={!!invio}
+              onClick={async () => { setInvio(c.id); await onScegli(c); setInvio(null) }}
+              className="w-full text-left p-3 rounded-xl border border-gray-100 hover:bg-gray-50 flex items-center gap-2 disabled:opacity-50">
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-semibold text-gray-900 truncate">{c.nome}</span>
+                <span className="block text-xs text-gray-400 truncate">{[c.cliente, c.citta].filter(Boolean).join(' · ')}</span>
+              </span>
+              {invio === c.id ? <Loader2 size={16} className="animate-spin text-gray-400" /> : <MoveRight size={16} className="text-gray-300" />}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-gray-400">Le foto arrivano in fondo all'archivio del cantiere scelto, nascoste al cliente. Il diario di partenza non cambia.</p>
+      </div>
+    </div>
+  )
+}
+
 function LightboxNav({ urls, idx, onClose, onSetIdx, renderImg }) {
   useEffect(() => {
     const handler = (e) => {

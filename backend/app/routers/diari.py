@@ -778,6 +778,58 @@ def aggiorna_foto_cantiere(cantiere_id: int, foto_id: int, body: FotoCantiereUpd
     return _foto_out(foto)
 
 
+class FotoSpostaBody(BaseModel):
+    foto_ids: List[int]
+    cantiere_id: int   # cantiere di destinazione
+
+
+@foto_router.post("/{cantiere_id}/foto/sposta")
+def sposta_foto_cantiere(cantiere_id: int, body: FotoSpostaBody, db: Session = Depends(get_db),
+                         user: Utente = Depends(get_current_user)):
+    """Sposta foto del Tab Foto in un altro cantiere (caricate nel cantiere sbagliato).
+    Nel cantiere di partenza restano segnate come eliminate, così il riallineamento
+    dai diari non le fa ricomparire; nel nuovo cantiere arrivano in fondo, con la
+    loro nota e data, e NON visibili al cliente (è un altro cliente)."""
+    from app.models.foto_cantiere import FotoCantiere, FotoCantiereEliminata
+    from app.routers.cantieri import _check_accesso
+    if user.ruolo.value not in _RUOLI_GALLERIA_CURA:
+        raise HTTPException(403, "Non autorizzato")
+    if body.cantiere_id == cantiere_id:
+        raise HTTPException(422, "Scegli un cantiere diverso")
+    origine = db.query(Cantiere).filter(Cantiere.id == cantiere_id).first()
+    dest = db.query(Cantiere).filter(Cantiere.id == body.cantiere_id).first()
+    if not origine or not dest:
+        raise HTTPException(404, "Cantiere non trovato")
+    _check_accesso(origine, user)
+    _check_accesso(dest, user)
+    foto = (db.query(FotoCantiere)
+            .filter(FotoCantiere.cantiere_id == cantiere_id, FotoCantiere.id.in_(body.foto_ids or [0])).all())
+    if not foto:
+        raise HTTPException(404, "Nessuna foto da spostare")
+
+    gia_in_dest = {u for (u,) in db.query(FotoCantiere.url).filter(FotoCantiere.cantiere_id == dest.id).all()}
+    ordine = db.query(func.max(FotoCantiere.ordine)).filter(FotoCantiere.cantiere_id == dest.id).scalar() or 0
+    spostate = 0
+    for f in sorted(foto, key=lambda x: (x.ordine, x.id)):
+        if not db.query(FotoCantiereEliminata).filter(FotoCantiereEliminata.cantiere_id == cantiere_id,
+                                                      FotoCantiereEliminata.url == f.url).first():
+            db.add(FotoCantiereEliminata(cantiere_id=cantiere_id, url=f.url))
+        # se nel cantiere giusto era stata eliminata in passato, ora deve poter stare lì
+        db.query(FotoCantiereEliminata).filter(FotoCantiereEliminata.cantiere_id == dest.id,
+                                               FotoCantiereEliminata.url == f.url).delete()
+        if f.url in gia_in_dest:
+            db.delete(f)          # c'era già: basta toglierla da qui
+        else:
+            ordine += 1
+            f.cantiere_id = dest.id
+            f.ordine = ordine
+            f.visibile_cliente = False
+            gia_in_dest.add(f.url)
+        spostate += 1
+    db.commit()
+    return {"ok": True, "spostate": spostate, "cantiere": dest.nome}
+
+
 class FotoRiordinaBody(BaseModel):
     ordine: List[int]  # id foto nel nuovo ordine
 

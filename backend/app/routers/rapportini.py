@@ -777,7 +777,72 @@ def _rap_dict(r: RapportinoOperativo, db: Optional[Session] = None) -> dict:
         "validato_da": f"{r.validato_da.nome} {r.validato_da.cognome}" if r.validato_da else None,
         "validato_il": r.validato_il.isoformat() if r.validato_il else None,
         "note_admin": r.note_admin,
+        # rapportino fuori cantiere: foto già mandate nel Tab Foto di un cantiere
+        "foto_mandate": _foto_mandate(db, r) if db is not None and r.fuori_cantiere else {},
     }
+
+
+def _foto_mandate(db: Session, r: RapportinoOperativo) -> dict:
+    """{url: [nomi cantiere]} delle foto del rapportino già presenti in un Tab Foto."""
+    urls = list(r.foto_avanzamento_urls or []) + list(r.foto_extra_urls or [])
+    if not urls:
+        return {}
+    from app.models.foto_cantiere import FotoCantiere
+    out = {}
+    for url, nome in (db.query(FotoCantiere.url, Cantiere.nome)
+                      .join(Cantiere, Cantiere.id == FotoCantiere.cantiere_id)
+                      .filter(FotoCantiere.url.in_(urls)).all()):
+        out.setdefault(url, []).append(nome)
+    return out
+
+
+class FotoACantiereBody(BaseModel):
+    cantiere_id: int
+    foto_urls: List[str]
+
+
+@router.post("/{rapportino_id}/foto-a-cantiere")
+def manda_foto_a_cantiere(rapportino_id: int, body: FotoACantiereBody, db: Session = Depends(get_db),
+                          user: Utente = Depends(get_current_user)):
+    """Foto di un rapportino (tipicamente fuori cantiere: corso, magazzino, cliente non
+    ancora in app…) mandate nel Tab Foto di un cantiere. Il rapportino resta com'è
+    (ore e luogo non cambiano); le foto arrivano nascoste al cliente."""
+    if user.ruolo not in RUOLI_ADMIN:
+        raise HTTPException(403)
+    r = db.query(RapportinoOperativo).filter(RapportinoOperativo.id == rapportino_id).first()
+    if not r:
+        raise HTTPException(404)
+    from sqlalchemy import func as sa_func
+    cantiere = db.query(Cantiere).filter(Cantiere.id == body.cantiere_id).first()
+    if not cantiere:
+        raise HTTPException(404, "Cantiere non trovato")
+    proprie = set(r.foto_avanzamento_urls or []) | set(r.foto_extra_urls or [])
+    urls = [u for u in dict.fromkeys(body.foto_urls or []) if u in proprie]
+    if not urls:
+        raise HTTPException(422, "Nessuna foto di questo rapportino selezionata")
+    from app.models.foto_cantiere import FotoCantiere, FotoCantiereEliminata
+    gia = {u for (u,) in db.query(FotoCantiere.url).filter(FotoCantiere.cantiere_id == cantiere.id,
+                                                            FotoCantiere.url.in_(urls)).all()}
+    ordine = db.query(sa_func.max(FotoCantiere.ordine)).filter(FotoCantiere.cantiere_id == cantiere.id).scalar() or 0
+    chi = r.operatore_nome or (f"{r.operativo.nome} {r.operativo.cognome}".strip() if r.operativo else "")
+    try:
+        quando = date_today.fromisoformat(r.data_lavoro).strftime("%d/%m/%Y") if r.data_lavoro else ""
+    except ValueError:
+        quando = r.data_lavoro or ""
+    nuove = 0
+    for u in urls:
+        db.query(FotoCantiereEliminata).filter(FotoCantiereEliminata.cantiere_id == cantiere.id,
+                                               FotoCantiereEliminata.url == u).delete()
+        if u in gia:
+            continue
+        ordine += 1
+        db.add(FotoCantiere(cantiere_id=cantiere.id, url=u, ordine=ordine, autore_id=r.operativo_id,
+                            visibile_cliente=False,
+                            nota=" ".join(x for x in ["Da rapportino", chi, quando and f"del {quando}"] if x)))
+        nuove += 1
+    db.commit()
+    return {"ok": True, "mandate": nuove, "gia_presenti": len(urls) - nuove, "cantiere": cantiere.nome,
+            "rapportino": _rap_dict(r, db)}
 
 
 async def _salva_foto_lista(files: list, prefisso: str) -> list:
