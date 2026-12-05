@@ -60,3 +60,26 @@ def test_sposta_controlli(monkeypatch):
     sposta_foto_cantiere(a.id, FotoSpostaBody(foto_ids=[f.id], cantiere_id=b.id), db, ADMIN)
     assert db.query(FotoCantiere).filter(FotoCantiere.cantiere_id == b.id).count() == 1
     assert not db.query(FotoCantiereEliminata).filter(FotoCantiereEliminata.cantiere_id == b.id).count()
+
+
+def test_foto_da_rapportino_fuori_cantiere(monkeypatch):
+    """Rapportino fuori cantiere: le foto si mandano nel Tab Foto di un cantiere, il rapportino resta com'è."""
+    from app.models.rapportino import RapportinoOperativo
+    from app.models.utente import Utente
+    from app.routers.rapportini import manda_foto_a_cantiere, FotoACantiereBody, _rap_dict
+    db, a, b = _setup(monkeypatch)
+    op = Utente(nome="Marco", cognome="Milella", email="m@t.it", password_hash="x", ruolo="artigiano")
+    db.add(op); db.flush()
+    r = RapportinoOperativo(operativo_id=op.id, cantiere_id=None, fuori_cantiere=True, data_lavoro="2026-12-03",
+                            stato="validato", foto_avanzamento_urls=["u/a.jpg", "u/b.jpg"], foto_extra_urls=["u/c.jpg"])
+    db.add(r); db.commit()
+    admin = SimpleNamespace(id=1, ruolo=__import__("app.models.utente", fromlist=["RuoloUtente"]).RuoloUtente.admin)
+    out = manda_foto_a_cantiere(r.id, FotoACantiereBody(cantiere_id=a.id, foto_urls=["u/a.jpg", "u/c.jpg", "u/estranea.jpg"]), db, admin)
+    assert out["mandate"] == 2 and out["cantiere"] == "Boeche"
+    foto = db.query(FotoCantiere).filter(FotoCantiere.cantiere_id == a.id).all()
+    assert {f.url for f in foto} == {"u/a.jpg", "u/c.jpg"}
+    assert all(not f.visibile_cliente and f.nota == "Da rapportino Marco Milella del 03/12/2026" for f in foto)
+    assert r.fuori_cantiere and r.cantiere_id is None           # il rapportino non cambia
+    assert _rap_dict(r, db)["foto_mandate"] == {"u/a.jpg": ["Boeche"], "u/c.jpg": ["Boeche"]}
+    # rimandarle non crea doppioni
+    assert manda_foto_a_cantiere(r.id, FotoACantiereBody(cantiere_id=a.id, foto_urls=["u/a.jpg"]), db, admin)["mandate"] == 0

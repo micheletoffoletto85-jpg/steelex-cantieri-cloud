@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   Mic, MicOff, Send, Clock, Package, AlertTriangle, CheckCircle, XCircle,
   FileText, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Camera, Plus, X, Info, Image, MapPin, Euro, Trash2, Pencil,
-  Edit3, Save, GitBranch, Sparkles
+  Edit3, Save, GitBranch, Sparkles, Images, Check
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import Miniatura from '../components/Miniatura'
@@ -155,6 +155,78 @@ function OpzioniConclusi({ conclusi = [] }) {
     <optgroup label="🔧 Cantieri conclusi — ritocchi">
       {conclusi.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
     </optgroup>
+  )
+}
+
+// Rapportino fuori cantiere: le foto si possono mandare nel Tab Foto di un cantiere
+// (il rapportino resta fuori cantiere, ore e luogo non cambiano)
+function MandaFotoCantiere({ r, cantieri = [], conclusi = [] }) {
+  const qc = useQueryClient()
+  const tutte = [...(r.foto_avanzamento_urls || []), ...(r.foto_extra_urls || [])]
+  const [aperto, setAperto] = useState(false)
+  const [scelte, setScelte] = useState(tutte)
+  const [dest, setDest] = useState('')
+  const [invio, setInvio] = useState(false)
+  const mandate = r.foto_mandate || {}
+  const nMandate = tutte.filter(u => mandate[u]).length
+  if (!tutte.length) return null
+  const manda = async () => {
+    setInvio(true)
+    try {
+      const res = await api.post(`/rapportini/${r.id}/foto-a-cantiere`, { cantiere_id: Number(dest), foto_urls: scelte })
+      const d = res.data
+      toast.success(d.mandate ? `${d.mandate} foto mandate in ${d.cantiere}` : `Le foto erano già in ${d.cantiere}`)
+      ;['rapp-tutti', 'rapp-da-validare', 'rapp-fuori'].forEach(k => qc.invalidateQueries(k))
+      setAperto(false); setDest('')
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || 'Foto non mandate')
+    } finally { setInvio(false) }
+  }
+  return (
+    <div className="mt-2">
+      {nMandate > 0 && !aperto && (
+        <p className="text-xs text-green-700">
+          📷 {nMandate}/{tutte.length} foto già nel Tab Foto di {[...new Set(tutte.flatMap(u => mandate[u] || []))].join(', ')}
+        </p>
+      )}
+      {!aperto ? (
+        <button onClick={() => { setScelte(tutte); setAperto(true) }}
+          className="mt-1 w-full h-10 rounded-lg border border-gray-200 bg-white text-sm font-semibold text-gray-700 flex items-center justify-center gap-1.5">
+          <Images size={16} /> Manda le foto a un cantiere
+        </button>
+      ) : (
+        <div className="mt-1 bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-2">
+          <p className="text-xs font-semibold text-gray-700">Quali foto? (tocca per togliere)</p>
+          <div className="flex flex-wrap gap-1.5">
+            {tutte.map(u => {
+              const si = scelte.includes(u)
+              return (
+                <button key={u} type="button" onClick={() => setScelte(x => si ? x.filter(y => y !== u) : [...x, u])}
+                  className={`relative rounded-lg overflow-hidden border-2 ${si ? 'border-steelex-orange' : 'border-transparent opacity-40'}`}>
+                  <Miniatura url={u} alt="" className="w-16 h-16 object-cover bg-gray-100" />
+                  {si && <span className="absolute top-0.5 right-0.5 bg-steelex-orange text-white rounded-full p-0.5"><Check size={10} /></span>}
+                  {mandate[u] && <span className="absolute bottom-0 inset-x-0 bg-green-600/90 text-white text-[9px] truncate px-0.5">{mandate[u].join(', ')}</span>}
+                </button>
+              )
+            })}
+          </div>
+          <select value={dest} onChange={e => setDest(e.target.value)}
+            className="w-full h-11 border border-gray-200 rounded-lg px-2 text-sm bg-white">
+            <option value="">— in quale cantiere? —</option>
+            {cantieri.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
+            <OpzioniConclusi conclusi={conclusi} />
+          </select>
+          <div className="flex gap-2">
+            <button onClick={() => setAperto(false)} className="flex-1 h-10 rounded-lg bg-white border border-gray-200 text-sm text-gray-600">Annulla</button>
+            <button onClick={manda} disabled={!dest || !scelte.length || invio}
+              className="flex-1 h-10 rounded-lg bg-steelex-orange text-white text-sm font-semibold disabled:opacity-40">
+              {invio ? 'Invio…' : `Manda ${scelte.length} foto`}
+            </button>
+          </div>
+          <p className="text-[11px] text-gray-400">Arrivano nel Tab Foto del cantiere, nascoste al cliente. Il rapportino resta fuori cantiere.</p>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -356,6 +428,9 @@ function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica
 
         <Chips r={r} />
         <FotoPreview urls={r.foto_avanzamento_urls} />
+        {isAdmin && r.fuori_cantiere && r.stato !== 'diviso' && (
+          <MandaFotoCantiere r={r} cantieri={cantieri} conclusi={conclusi} />
+        )}
 
         {/* Testo completo — sempre visibile in anteprima, non più nascosto in "dettagli" */}
         {(r.descrizione_lavori || r.testo_italiano || modificaTesto) && (
