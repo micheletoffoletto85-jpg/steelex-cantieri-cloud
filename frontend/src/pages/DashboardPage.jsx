@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import { Link } from 'react-router-dom'
 import { HardHat, TrendingUp, Clock, CheckCircle, AlertCircle, AlertTriangle, Mic, MicOff, ChevronRight, ChevronLeft, Calendar, Bell, BellOff, ClipboardList, Send, Camera, X, ChevronDown, Euro } from 'lucide-react'
+import OreLavorazioni from '../components/OreLavorazioni'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useState, useRef, useEffect } from 'react'
@@ -641,6 +642,9 @@ function ArtigianoDashboard({ utente, cantieri }) {
               )}
             </div>
           </div>
+          {risultato?.id && risultato?.cantiere_id && !risultato?.multi_cantiere && (
+            <OreLavorazioni rapportinoId={risultato.id} />
+          )}
           <button onClick={() => { setFase('idle'); setRisultato(null) }}
             className="w-full py-2.5 rounded-xl border-2 border-green-400 text-green-700 font-semibold text-sm hover:bg-green-100 transition-colors">
             + Nuovo rapportino

@@ -777,6 +777,7 @@ def _rap_dict(r: RapportinoOperativo, db: Optional[Session] = None) -> dict:
         "validato_da": f"{r.validato_da.nome} {r.validato_da.cognome}" if r.validato_da else None,
         "validato_il": r.validato_il.isoformat() if r.validato_il else None,
         "note_admin": r.note_admin,
+        "ore_voci": r.ore_voci,
         # rapportino fuori cantiere: foto già mandate nel Tab Foto di un cantiere
         "foto_mandate": _foto_mandate(db, r) if db is not None and r.fuori_cantiere else {},
     }
@@ -1803,6 +1804,43 @@ def modifica_rapportino(
 
     db.commit()
     return _rap_dict(r, db)
+
+
+# ── Ore per lavorazione (voci del computo) ────────────────────────────────────
+class OreLavorazioniBody(BaseModel):
+    righe: List[dict]   # [{"chiave": "v12"|"c3"|"altro", "ore": 4.5}]
+
+
+def _rapportino_mio_o_admin(db: Session, rapportino_id: int, user: Utente) -> RapportinoOperativo:
+    r = db.query(RapportinoOperativo).filter(RapportinoOperativo.id == rapportino_id).first()
+    if not r:
+        raise HTTPException(404, "Rapportino non trovato: forse è stato eliminato — ricarica la pagina")
+    if user.ruolo not in RUOLI_ADMIN and r.operativo_id != user.id:
+        raise HTTPException(403)
+    return r
+
+
+@router.get("/{rapportino_id}/ore-lavorazioni")
+def ore_lavorazioni(rapportino_id: int, db: Session = Depends(get_db),
+                    user: Utente = Depends(get_current_user)):
+    """Voci del computo del cantiere e ore della giornata divise su di esse
+    (proposta dell'IA finché l'operatore o l'ufficio non conferma)."""
+    from app import ore_lavorazioni as OL
+    r = _rapportino_mio_o_admin(db, rapportino_id, user)
+    return OL.stato(db, r)
+
+
+@router.put("/{rapportino_id}/ore-lavorazioni")
+def salva_ore_lavorazioni(rapportino_id: int, body: OreLavorazioniBody, db: Session = Depends(get_db),
+                          user: Utente = Depends(get_current_user)):
+    from app import ore_lavorazioni as OL
+    r = _rapportino_mio_o_admin(db, rapportino_id, user)
+    if not r.cantiere_id or r.stato == "diviso":
+        raise HTTPException(400, "Il rapportino non è legato a un solo cantiere")
+    try:
+        return OL.salva(db, r, body.righe, f"{user.nome} {user.cognome}".strip())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 class MaterialeSpesaBody(BaseModel):

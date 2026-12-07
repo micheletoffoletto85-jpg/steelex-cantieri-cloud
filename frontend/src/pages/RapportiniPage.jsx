@@ -12,6 +12,7 @@ import Paginazione, { PER_PAGINA } from '../components/Paginazione'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
 import MaterialiUsati from '../components/MaterialiUsati'
+import OreLavorazioni from '../components/OreLavorazioni'
 
 const RUOLI_ADMIN = ['admin', 'capo_cantiere', 'capo_cantiere_sub', 'direzione_lavori', 'amministrazione']
 
@@ -612,6 +613,9 @@ function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica
                   {r.lavorazioni.map((l, i) => <li key={i} className="flex gap-1"><span className="text-gray-400">•</span>{l}</li>)}
                 </ul>
               </div>
+            )}
+            {r.cantiere_id && !r.multi_cantiere && r.stato !== 'diviso' && (
+              <OreLavorazioni rapportinoId={r.id} compatto />
             )}
             {r.ore_lavorate != null && (
               <p className="text-xs text-gray-600">Ore lavorate: <strong>{r.ore_lavorate}h</strong></p>
