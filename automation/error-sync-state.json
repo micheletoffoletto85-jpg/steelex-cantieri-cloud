@@ -1,6 +1,6 @@
 {
   "since_id_steelex": 48,
-  "since_id_fr": 455,
+  "since_id_fr": 465,
   "deleted_id_steelex": 43,
   "deleted_id_fr": 169,
   "pending": {
@@ -3207,6 +3207,116 @@
         "messaggio": "Formato audio non supportato — la registrazione è stata salvata per l'ufficio. Riprova, oppure scrivi il rapportino a mano",
         "url_pagina": "/",
         "dettagli": "{\"detail\":\"Formato audio non supportato — la registrazione è stata salvata per l'ufficio. Riprova, oppure scrivi il rapportino a mano\"}"
+      },
+      {
+        "id": 456,
+        "creato_il": "2026-12-07T10:41:07.092684+00:00",
+        "ruolo": "admin",
+        "endpoint": "/commerciale/preventivi/47/stato",
+        "metodo": "POST",
+        "status_code": 409,
+        "messaggio": "CONFERMA: margine previsto -3,8%, sotto la soglia del 25%. Approvare lo stesso?",
+        "url_pagina": "/commerciale/preventivi/47",
+        "dettagli": "{\"detail\":\"CONFERMA: margine previsto -3,8%, sotto la soglia del 25%. Approvare lo stesso?\"}"
+      },
+      {
+        "id": 457,
+        "creato_il": "2026-12-07T14:28:49.551680+00:00",
+        "ruolo": "commerciale",
+        "endpoint": "/commerciale/preventivi/importa/leggi",
+        "metodo": "POST",
+        "status_code": 422,
+        "messaggio": "L'IA non ha restituito dati leggibili: Expecting ',' delimiter: line 86 column 6 (char 4798)",
+        "url_pagina": "/commerciale",
+        "dettagli": "{\"detail\":\"L'IA non ha restituito dati leggibili: Expecting ',' delimiter: line 86 column 6 (char 4798)\"}"
+      },
+      {
+        "id": 458,
+        "creato_il": "2026-12-07T16:00:01.601661+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/trascrivi",
+        "metodo": "POST",
+        "status_code": 422,
+        "messaggio": "[server] Trascrizione rifiutata da OpenAI — dettagli tecnici",
+        "url_pagina": "server",
+        "dettagli": "{\"errore_openai\": \"Error code: 400 - {'error': {'message': 'Audio file is too short. Minimum audio length is 0.1 seconds.', 'type': 'invalid_request_error', 'param': 'file', 'code': 'audio_too_short'}, 'usage': {'type': 'duration', 'seconds': 0}}\", \"filename\": \"rapportino.webm\", \"content_type\": \"audio/webm;codecs=opus\", \"byte\": 457931, \"inizio_file_hex\": \"1a45dfa39f4286810142f7810142f281\", \"ffprobe\": \"stream|codec_name=opus|sample_rate=48000|channels=1\\nformat|format_name=matroska,webm|duration=N/A|bit_rate=N/A\", \"audio_url\": \"https://pub-0c59919c8cbd41d9ac7d1e3950d7609f.r2.dev/rapportini/audio_falliti/03b3e373-2dc0-4b58-ba61-e7a39e1da2d8.webm\"}"
+      },
+      {
+        "id": 459,
+        "creato_il": "2026-12-07T16:00:09.573812+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/trascrivi",
+        "metodo": "POST",
+        "status_code": 422,
+        "messaggio": "Formato audio non supportato — la registrazione è stata salvata per l'ufficio. Riprova, oppure scrivi il rapportino a mano",
+        "url_pagina": "/",
+        "dettagli": "{\"detail\":\"Formato audio non supportato — la registrazione è stata salvata per l'ufficio. Riprova, oppure scrivi il rapportino a mano\"}"
+      },
+      {
+        "id": 460,
+        "creato_il": "2026-12-07T16:02:36.944354+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/invia",
+        "metodo": "POST",
+        "status_code": null,
+        "messaggio": "Timeout client dopo 60000ms",
+        "url_pagina": "/",
+        "dettagli": "{\"code\":\"ECONNABORTED\",\"message\":\"timeout of 60000ms exceeded\"}"
+      },
+      {
+        "id": 461,
+        "creato_il": "2026-12-07T16:03:40.881246+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/invia",
+        "metodo": "POST",
+        "status_code": null,
+        "messaggio": "Timeout client dopo 60000ms",
+        "url_pagina": "/",
+        "dettagli": "{\"code\":\"ECONNABORTED\",\"message\":\"timeout of 60000ms exceeded\"}"
+      },
+      {
+        "id": 462,
+        "creato_il": "2026-12-07T16:04:57.761502+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/invia",
+        "metodo": "POST",
+        "status_code": null,
+        "messaggio": "Timeout client dopo 60000ms",
+        "url_pagina": "/",
+        "dettagli": "{\"code\":\"ECONNABORTED\",\"message\":\"timeout of 60000ms exceeded\"}"
+      },
+      {
+        "id": 463,
+        "creato_il": "2026-12-07T16:06:22.434142+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/invia",
+        "metodo": "POST",
+        "status_code": null,
+        "messaggio": "Timeout client dopo 60000ms",
+        "url_pagina": "/",
+        "dettagli": "{\"code\":\"ECONNABORTED\",\"message\":\"timeout of 60000ms exceeded\"}"
+      },
+      {
+        "id": 464,
+        "creato_il": "2026-12-07T16:08:06.398192+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/invia",
+        "metodo": "POST",
+        "status_code": null,
+        "messaggio": "Timeout client dopo 60000ms",
+        "url_pagina": "/",
+        "dettagli": "{\"code\":\"ECONNABORTED\",\"message\":\"timeout of 60000ms exceeded\"}"
+      },
+      {
+        "id": 465,
+        "creato_il": "2026-12-07T16:09:24.484267+00:00",
+        "ruolo": "artigiano",
+        "endpoint": "/rapportini/invia",
+        "metodo": "POST",
+        "status_code": null,
+        "messaggio": "Timeout client dopo 60000ms",
+        "url_pagina": "/",
+        "dettagli": "{\"code\":\"ECONNABORTED\",\"message\":\"timeout of 60000ms exceeded\"}"
       }
     ]
   }
