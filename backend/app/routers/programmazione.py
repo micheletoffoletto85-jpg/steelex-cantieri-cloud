@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.programmazione import ProgrammazioneSettimana
-from app.models.assegnazione import AssegnazioneOperatore
+from app.models.assegnazione import AssegnazioneOperatore, ora_effettiva
 from app.models.artigiano import Artigiano
 from app.models.utente import Utente
 from app.models.cantiere import Cantiere
@@ -65,6 +65,9 @@ def _ass_info(a: AssegnazioneOperatore) -> dict:
         "cantiere_nome": a.cantiere.nome if a.cantiere else TIPI_LIBERI_LABEL.get(tipo),
         "lavorazione": a.lavorazione,
         "note": a.note,
+        # Orario di inizio da comunicare; "ora_variata" = diverso dallo standard 07:30
+        "ora_inizio": ora_effettiva(a),
+        "ora_variata": bool(a.ora_inizio) and (a.tipo or "cantiere") == "cantiere",
     }
 
 

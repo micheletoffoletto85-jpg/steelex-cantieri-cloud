@@ -217,6 +217,18 @@ function ClienteDashboard({ utente, cantieri, isLoading }) {
 const GIORNI_LABEL_P = { lun:'Lun', mar:'Mar', mer:'Mer', gio:'Gio', ven:'Ven', sab:'Sab', dom:'Dom' }
 const GIORNI_ORDINE_P = ['lun','mar','mer','gio','ven','sab']
 
+// Orario di inizio del turno: standard in grigio, variato evidenziato
+function OraInizio({ t }) {
+  if (!t?.ora_inizio) return null
+  return t.ora_variata ? (
+    <span className="inline-flex items-center gap-0.5 ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-gray-900 text-[11px] font-bold align-middle whitespace-nowrap">
+      <Clock size={11}/>ore {t.ora_inizio}
+    </span>
+  ) : (
+    <span className="ml-1 text-[11px] font-normal text-gray-400 whitespace-nowrap">ore {t.ora_inizio}</span>
+  )
+}
+
 function ProgrammazioneWidget() {
   const { data: prog, isLoading } = useQuery('mia-programmazione',
     () => api.get('/programmazione/mia').then(r => r.data), { staleTime: 60000 })
@@ -271,6 +283,7 @@ function ProgrammazioneWidget() {
                           <span className="text-[9px] font-bold text-gray-400 w-3">{t}</span>
                           <p className="text-sm font-semibold text-gray-800">
                             {turni[t]?.cantiere_nome || <span className="text-gray-300 italic font-normal">—</span>}
+                            <OraInizio t={turni[t]}/>
                             {turni[t]?.lavorazione && <span className="font-normal text-gray-500"> · {turni[t].lavorazione}</span>}
                           </p>
                         </div>
@@ -284,6 +297,7 @@ function ProgrammazioneWidget() {
                           {info?.cantiere_nome && mezzaGiornata && (
                             <span className="font-normal text-gray-400 text-xs"> ({mezzaGiornata === 'M' ? 'mattina' : 'pomeriggio'})</span>
                           )}
+                          {turni && <OraInizio t={turni.M || turni.P}/>}
                         </p>
                       </td>
                       <td className="px-3 py-2">
