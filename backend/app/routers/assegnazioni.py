@@ -1,11 +1,11 @@
 from datetime import date, timedelta
-from typing import Optional
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
 from app.database import get_db
-from app.models.assegnazione import AssegnazioneOperatore
+from app.models.assegnazione import AssegnazioneOperatore, ORA_INIZIO_STANDARD, ora_effettiva
 from app.models.artigiano import Artigiano
 from app.models.cantiere import Cantiere
 from app.models.utente import Utente
@@ -42,6 +42,8 @@ def _dict(a: AssegnazioneOperatore) -> dict:
         "cantiere_nome": a.cantiere.nome if a.cantiere else None,
         "lavorazione": a.lavorazione,
         "note": a.note,
+        "ora_inizio": a.ora_inizio,
+        "ora_effettiva": ora_effettiva(a),
     }
 
 
@@ -149,16 +151,29 @@ class AssegnazioneBody(BaseModel):
     cantiere_id: Optional[int] = None
     lavorazione: Optional[str] = None
     note: Optional[str] = None
+    # "HH:MM"; vuoto/null = orario standard. Se il campo non viene mandato resta com'è
+    ora_inizio: Optional[str] = None
 
 
-@router.put("")
-def upsert_assegnazione(
-    body: AssegnazioneBody,
-    db: Session = Depends(get_db),
-    user: Utente = Depends(get_current_user),
-):
-    if user.ruolo not in RUOLI_ADMIN:
-        raise HTTPException(403)
+def _norm_ora(v: Optional[str]) -> Optional[str]:
+    """'7.30' / '7:30' / '07:30' -> '07:30'; vuoto o uguale allo standard -> None."""
+    if v is None or not str(v).strip():
+        return None
+    t = str(v).strip().replace(".", ":")
+    try:
+        h, m = t.split(":") if ":" in t else (t, "0")
+        h, m = int(h), int(m)
+    except ValueError:
+        raise HTTPException(422, "Orario non valido (es. 07:30)")
+    if not (0 <= h <= 23 and 0 <= m <= 59):
+        raise HTTPException(422, "Orario non valido (es. 07:30)")
+    ora = f"{h:02d}:{m:02d}"
+    return None if ora == ORA_INIZIO_STANDARD else ora
+
+
+def _applica(db: Session, body: AssegnazioneBody, user: Utente) -> dict:
+    """Upsert di una singola cella (operatore, data, turno) — senza commit.
+    Una cella "vuota" (tipo cantiere senza cantiere/lavorazione/note) viene cancellata."""
     if body.turno not in ("M", "P"):
         raise HTTPException(422, "turno deve essere 'M' o 'P'")
     if not body.artigiano_id and not body.utente_id:
@@ -177,6 +192,9 @@ def upsert_assegnazione(
         q = q.filter(AssegnazioneOperatore.utente_id == body.utente_id)
 
     existing = q.first()
+    manda_ora = "ora_inizio" in body.model_fields_set
+    nuova_ora = _norm_ora(body.ora_inizio) if manda_ora else (existing.ora_inizio if existing else None)
+    ora_prima = existing.ora_inizio if existing else None
 
     # Una cella "vuota" è tipo cantiere senza cantiere né lavorazione né note;
     # le attività libere (ferie, corso...) restano valide anche senza cantiere
@@ -185,33 +203,120 @@ def upsert_assegnazione(
     if existing:
         if vuota:
             db.delete(existing)
-            db.commit()
             return {"deleted": True}
         existing.tipo = tipo
         existing.cantiere_id = body.cantiere_id if tipo == "cantiere" else None
         existing.lavorazione = body.lavorazione
         existing.note = body.note
+        existing.ora_inizio = nuova_ora
+        # Orario cambiato su un turno già programmato → l'operatore va avvisato
+        if manda_ora and nuova_ora != ora_prima and ora_effettiva(existing):
+            return {"row": existing, "cambio_ora": True}
+        return {"row": existing}
+    if vuota:
+        return {"noop": True}
+    row = AssegnazioneOperatore(
+        artigiano_id=body.artigiano_id,
+        utente_id=body.utente_id,
+        data=body.data,
+        turno=body.turno,
+        tipo=tipo,
+        cantiere_id=body.cantiere_id if tipo == "cantiere" else None,
+        lavorazione=body.lavorazione,
+        note=body.note,
+        ora_inizio=nuova_ora,
+        creato_da=user.id,
+    )
+    db.add(row)
+    # Turno nuovo con orario diverso dallo standard: anche questo va comunicato
+    if nuova_ora and ora_effettiva(row):
+        return {"row": row, "cambio_ora": True}
+    return {"row": row}
+
+
+def avvisa_cambi_orario(db: Session, cambi: list) -> int:
+    """Una notifica per operatore con i nuovi orari di inizio (solo da oggi in avanti)."""
+    oggi = date.today()
+    cambi = [r for r in cambi if r.data >= oggi]
+    if not cambi:
+        return 0
+    link = {a.id: a.utente_id for a in db.query(Artigiano)
+            .filter(Artigiano.id.in_({r.artigiano_id for r in cambi if r.artigiano_id} or {0})).all()}
+    per_utente = {}
+    for r in cambi:
+        uid = r.utente_id or link.get(r.artigiano_id)
+        if uid:
+            per_utente.setdefault(uid, {})[(r.data, r.turno)] = r
+    from app.routers.notifiche import invia_notifica
+    for uid, turni in per_utente.items():
+        righe = []
+        for (d, t), r in sorted(turni.items()):
+            giorno = f"{GIORNI_LABEL[d.isoweekday() - 1]} {d.strftime('%d/%m')}"
+            dove = f" · {r.cantiere.nome}" if r.cantiere else ""
+            quando = "" if t == "M" else " (pomeriggio)"
+            righe.append(f"{giorno}{quando}: inizio alle {ora_effettiva(r)}{dove}")
+        invia_notifica(db, [uid], "⏰ Cambio orario", "\n".join(righe), "/")
+    return len(per_utente)
+
+
+@router.put("")
+def upsert_assegnazione(
+    body: AssegnazioneBody,
+    db: Session = Depends(get_db),
+    user: Utente = Depends(get_current_user),
+):
+    if user.ruolo not in RUOLI_ADMIN:
+        raise HTTPException(403)
+    esito = _applica(db, body, user)
+    db.commit()
+    if "row" in esito:
+        db.refresh(esito["row"])
+        if esito.get("cambio_ora"):
+            avvisa_cambi_orario(db, [esito["row"]])
+        return _dict(esito["row"])
+    return esito
+
+
+class BulkBody(BaseModel):
+    celle: List[AssegnazioneBody]
+
+
+@router.put("/bulk")
+def upsert_bulk(
+    body: BulkBody,
+    db: Session = Depends(get_db),
+    user: Utente = Depends(get_current_user),
+):
+    """Salva più celle in una sola transazione (selezione multipla dal Gantt):
+    o passano tutte o nessuna, e un solo avviso di cambio orario per operatore."""
+    if user.ruolo not in RUOLI_ADMIN:
+        raise HTTPException(403)
+    if not body.celle:
+        return {"salvate": 0, "rimosse": 0, "avvisati_orario": 0}
+    if len(body.celle) > 2000:
+        raise HTTPException(422, "Troppe celle in una sola operazione")
+    # Una cella ripetuta nella stessa richiesta violerebbe l'indice univoco: tengo l'ultima
+    uniche = {}
+    for c in body.celle:
+        uniche[(c.artigiano_id, c.utente_id, c.data, c.turno)] = c
+    salvate = rimosse = 0
+    cambi = []
+    try:
+        for c in uniche.values():
+            esito = _applica(db, c, user)
+            db.flush()
+            if esito.get("cambio_ora"):
+                cambi.append(esito["row"])
+            if "row" in esito:
+                salvate += 1
+            elif esito.get("deleted"):
+                rimosse += 1
         db.commit()
-        db.refresh(existing)
-        return _dict(existing)
-    else:
-        if vuota:
-            return {"noop": True}
-        row = AssegnazioneOperatore(
-            artigiano_id=body.artigiano_id,
-            utente_id=body.utente_id,
-            data=body.data,
-            turno=body.turno,
-            tipo=tipo,
-            cantiere_id=body.cantiere_id if tipo == "cantiere" else None,
-            lavorazione=body.lavorazione,
-            note=body.note,
-            creato_da=user.id,
-        )
-        db.add(row)
-        db.commit()
-        db.refresh(row)
-        return _dict(row)
+    except HTTPException:
+        db.rollback()
+        raise
+    avvisati = avvisa_cambi_orario(db, cambi)
+    return {"salvate": salvate, "rimosse": rimosse, "avvisati_orario": avvisati}
 
 
 GIORNI_LABEL = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"]
@@ -270,6 +375,9 @@ def pubblica_settimana(
             continue
         dove = r.cantiere.nome if r.cantiere else TIPI_LIBERI_LABEL.get(r.tipo or "cantiere", "—")
         testo = dove + (f" ({r.lavorazione})" if r.lavorazione else "")
+        ora = ora_effettiva(r)
+        if ora:
+            testo += f" ore {ora}"
         per_utente.setdefault(uid, {}).setdefault(r.data, {})[r.turno] = testo
 
     from app.routers.notifiche import invia_notifica

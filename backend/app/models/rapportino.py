@@ -49,6 +49,11 @@ class RapportinoOperativo(Base):
     criticita         = Column(Text, nullable=True)
     spese_extra       = Column(JSON, default=list)   # [{"descrizione": "...", "importo": 0}]
     riassunto         = Column(Text)
+    # Ore della giornata divise sulle voci del computo del cantiere, confermate
+    # dall'operatore dopo l'invio (proposta dell'IA) — {"cantiere_id", "confermate",
+    # "da", "righe": [{"chiave": "c3"|"altro", "titolo", "ore"}]}. Servono a
+    # misurare le ore vere per lavorazione invece di indovinarle.
+    ore_voci          = Column(JSON, nullable=True)
 
     # Lavorazione extra rispetto al preventivo originale (da fatturare a parte) — diverso
     # da descrizione_extra/materiale_extra, che sono note libere di lavori insoliti: questo
