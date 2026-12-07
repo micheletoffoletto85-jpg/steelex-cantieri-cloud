@@ -7,7 +7,7 @@
  */
 import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
-import { ChevronLeft, ChevronRight, X, Users, CalendarDays, Calendar, PenLine, Send } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, Users, CalendarDays, Calendar, PenLine, Send, Clock } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -47,14 +47,22 @@ const dettaglioAss = ass => (!ass || testoAltro(ass)) ? '' : (ass.lavorazione ||
 function ck(tipo, id, data, turno) { return `${tipo}__${id}__${data}__${turno}` }
 function parseKey(k) { const [tipo, id, data, turno] = k.split('__'); return { tipo, id: parseInt(id), data, turno } }
 
+// Orario standard di inizio cantiere (stesso valore del backend: ORA_INIZIO_STANDARD)
+const ORA_STANDARD = '07:30'
+
 // ── Popover ───────────────────────────────────────────────────────────────────
 function Popover({ op, data, turno, ass, cantieri, onSalva, onChiudi, rangeCelle, cantiereIdIniziale, lavorazioneIniziale, tipoIniziale }) {
   const [tipoAtt, setTipoAtt] = useState(tipoIniziale ?? ass?.tipo ?? 'cantiere')
   const [cantiereId, setCantiereId] = useState(cantiereIdIniziale ?? ass?.cantiere_id ?? '')
   const [lavorazione, setLavorazione] = useState(lavorazioneIniziale ?? ass?.lavorazione ?? '')
+  // Ora di inizio: si manda solo se toccata (in selezione multipla le altre restano com'erano)
+  const [ora, setOra] = useState(ass?.ora_inizio ?? '')
+  const [oraToccata, setOraToccata] = useState(false)
+  const cambiaOra = v => { setOra(v); setOraToccata(true) }
   const ref = useRef(null)
   const isRange = rangeCelle?.length > 1
   const celle = isRange ? rangeCelle : [{ op, data, turno }]
+  const soloPomeriggio = celle.every(c => c.turno === 'P')
 
   useEffect(() => {
     const h = e => { if (ref.current && !ref.current.contains(e.target)) onChiudi() }
@@ -62,21 +70,23 @@ function Popover({ op, data, turno, ass, cantieri, onSalva, onChiudi, rangeCelle
     return () => { clearTimeout(t); document.removeEventListener('pointerdown', h) }
   }, [onChiudi])
 
+  // Tutte le celle in un solo salvataggio: un unico avviso di cambio orario per operatore
   const salva = () => {
-    celle.forEach(c => onSalva({
+    onSalva(celle.map(c => ({
       ...(c.op.tipo === 'artigiano' ? { artigiano_id: c.op.id } : { utente_id: c.op.id }),
       data: c.data, turno: c.turno,
       tipo: tipoAtt,
       cantiere_id: tipoAtt === 'cantiere' && cantiereId ? parseInt(cantiereId) : null,
       lavorazione: lavorazione || null,
-    }))
+      ...(oraToccata && tipoAtt === 'cantiere' ? { ora_inizio: ora || null } : {}),
+    })))
     onChiudi()
   }
   const svuota = () => {
-    celle.forEach(c => onSalva({
+    onSalva(celle.map(c => ({
       ...(c.op.tipo === 'artigiano' ? { artigiano_id: c.op.id } : { utente_id: c.op.id }),
       data: c.data, turno: c.turno, tipo: 'cantiere', cantiere_id: null, lavorazione: null,
-    }))
+    })))
     onChiudi()
   }
 
@@ -113,6 +123,27 @@ function Popover({ op, data, turno, ass, cantieri, onSalva, onChiudi, rangeCelle
         onChange={e => setLavorazione(e.target.value)}
         onKeyDown={e => e.key === 'Enter' && salva()}
         className="w-full border border-gray-200 rounded-lg px-2 py-2 text-xs mb-2 focus:outline-none focus:ring-2 focus:ring-steelex-orange" />
+      {tipoAtt === 'cantiere' && (
+        <div className="mb-2">
+          <div className="flex items-center gap-2">
+            <Clock size={14} className="text-gray-400 flex-shrink-0"/>
+            <span className="text-[11px] font-semibold text-gray-600 flex-shrink-0">Inizio</span>
+            <input type="time" value={ora || (soloPomeriggio ? '' : ORA_STANDARD)} step={900}
+              onChange={e => cambiaOra(!e.target.value || e.target.value === ORA_STANDARD ? '' : e.target.value)}
+              className={`flex-1 min-w-0 border rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-steelex-orange ${ora ? 'border-amber-400 bg-amber-50 font-bold text-amber-800' : 'border-gray-200 text-gray-700'}`}/>
+            {ora && (
+              <button type="button" onClick={() => cambiaOra('')}
+                className="px-2 py-1.5 rounded-lg border border-gray-200 text-[11px] text-gray-600 whitespace-nowrap">{soloPomeriggio ? 'Togli' : 'Standard'}</button>
+            )}
+          </div>
+          <p className="text-[10px] text-gray-400 mt-1">
+            {ora ? "Orario comunicato all'operatore con un avviso."
+              : soloPomeriggio ? "Pomeriggio: scrivi l'ora solo se va comunicata."
+              : `Standard ${ORA_STANDARD} al mattino. Cambialo per comunicare una variazione.`}
+            {isRange && !oraToccata && ' In selezione multipla resta quello di ogni turno.'}
+          </p>
+        </div>
+      )}
       <div className="flex gap-1.5">
         <button onClick={salva}
           className="flex-1 py-2 bg-steelex-orange text-white text-xs font-bold rounded-lg hover:bg-orange-600 transition-colors">
@@ -255,7 +286,7 @@ function GrigliaDesktop({ operatori, giorni, assMap, cantieri, onSalva, canWrite
           onPointerDown={canWrite ? e => { e.preventDefault(); startDrag(op, dataStr, turno) } : undefined}>
           {!isEmpty ? (
             <div className="w-full h-full flex items-center justify-center cursor-pointer"
-              title={`${labelAss(ass)}${dettaglioAss(ass) ? ' — ' + dettaglioAss(ass) : ''}`}>
+              title={`${labelAss(ass)}${dettaglioAss(ass) ? ' — ' + dettaglioAss(ass) : ''}${ass.ora_inizio ? ` · inizio ${ass.ora_inizio}` : ''}`}>
               {siglaAss(ass) && (
                 <span className="text-white font-black pointer-events-none leading-none"
                   style={{ fontSize: 8, textShadow: '0 1px 2px rgba(0,0,0,0.25)' }}>
@@ -266,6 +297,10 @@ function GrigliaDesktop({ operatori, giorni, assMap, cantieri, onSalva, canWrite
           ) : canWrite ? (
             <div className="w-full h-full cursor-pointer hover:bg-orange-50/60 transition-colors"/>
           ) : null}
+          {ass?.ora_inizio && (
+                  <span className="absolute pointer-events-none rounded-full bg-amber-400"
+                    style={{ top: 1, right: 1, width: 7, height: 7, border: '1px solid #fff', zIndex: 2 }}/>
+                )}
           {isOpen && <Popover op={op} data={dataStr} turno={turno} ass={ass} cantieri={cantieri} rangeCelle={popover.rangeCelle} cantiereIdIniziale={popover.cantiereIdIniziale} lavorazioneIniziale={popover.lavorazioneIniziale} tipoIniziale={popover.tipoIniziale} onSalva={onSalva} onChiudi={() => setPopover(null)}/>}
         </td>
       )
@@ -431,6 +466,10 @@ function GrigliaMobile({ operatori, giorni, assMap, cantieri, onSalva, canWrite,
                 {siglaAss(assM)
                   ? <span className="font-black text-white leading-none pointer-events-none" style={{ fontSize: 9, textShadow: '0 1px 2px rgba(0,0,0,0.3)' }}>{siglaAss(assM)}</span>
                   : <span style={{ fontSize: 8, color: '#d1d5db', fontWeight: 600 }}>M</span>}
+                {assM?.ora_inizio && (
+                  <span className="absolute pointer-events-none rounded-full bg-amber-400"
+                    style={{ top: 1, right: 1, width: 7, height: 7, border: '1px solid #fff', zIndex: 2 }}/>
+                )}
                 {openM && <Popover op={op} data={dataStr} turno="M" ass={assM} cantieri={cantieri} rangeCelle={popover.rangeCelle} cantiereIdIniziale={popover.cantiereIdIniziale} lavorazioneIniziale={popover.lavorazioneIniziale} tipoIniziale={popover.tipoIniziale} onSalva={onSalva} onChiudi={() => setPopover(null)}/>}
               </div>
               {/* Metà destra — Pomeriggio */}
@@ -446,6 +485,10 @@ function GrigliaMobile({ operatori, giorni, assMap, cantieri, onSalva, canWrite,
                 {siglaAss(assP)
                   ? <span className="font-black text-white leading-none pointer-events-none" style={{ fontSize: 9, textShadow: '0 1px 2px rgba(0,0,0,0.3)' }}>{siglaAss(assP)}</span>
                   : <span style={{ fontSize: 8, color: '#d1d5db', fontWeight: 600 }}>P</span>}
+                {assP?.ora_inizio && (
+                  <span className="absolute pointer-events-none rounded-full bg-amber-400"
+                    style={{ top: 1, right: 1, width: 7, height: 7, border: '1px solid #fff', zIndex: 2 }}/>
+                )}
                 {openP && <Popover op={op} data={dataStr} turno="P" ass={assP} cantieri={cantieri} rangeCelle={popover.rangeCelle} cantiereIdIniziale={popover.cantiereIdIniziale} lavorazioneIniziale={popover.lavorazioneIniziale} tipoIniziale={popover.tipoIniziale} onSalva={onSalva} onChiudi={() => setPopover(null)}/>}
               </div>
             </div>
@@ -602,10 +645,17 @@ export default function GanttOperatoriPage() {
   }, [operatori, filtroCategoria, opImpegnati])
 
   const upsertMutation = useMutation(
-    body => api.put('/assegnazioni', body),
-    { onSuccess: () => qc.invalidateQueries(queryKey), onError: e => toast.error(e.response?.data?.detail || 'Errore') }
+    celle => api.put('/assegnazioni/bulk', { celle }),
+    {
+      onSuccess: r => {
+        qc.invalidateQueries(queryKey)
+        const n = r.data?.avvisati_orario || 0
+        if (n) toast.success(`Cambio orario comunicato a ${n} operator${n === 1 ? 'e' : 'i'}`)
+      },
+      onError: e => toast.error(e.response?.data?.detail || 'Errore: nessuna modifica salvata'),
+    }
   )
-  const salva = body => upsertMutation.mutate(body)
+  const salva = celle => upsertMutation.mutate(celle)
 
   // Notifica push del programma settimanale a tutti gli operatori (dal Gantt)
   const pubblicaMutation = useMutation(
