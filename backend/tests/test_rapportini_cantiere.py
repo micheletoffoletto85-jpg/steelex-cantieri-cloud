@@ -124,3 +124,25 @@ def test_multi_cantiere_non_si_valida_senza_dividere(db):
     assert e.value.status_code == 409 and r.stato == "inviato"
     out = R.valida_rapportino(r.id, R.ValidaBody(ignora_divisione=True), db=db, user=admin)
     assert out["stato"] == "validato"
+
+
+def test_viaggio_per_lo_stesso_cantiere_si_valida_senza_dividere(db):
+    """Flavian 09/12 (FR n. 382): giornata su un cantiere con un viaggio da Tecnomat per
+    le porte. L'IA aveva fatto del viaggio un blocco "trasferta": non è un secondo
+    cantiere, il rapportino si valida direttamente."""
+    admin = _setup(db)
+    segs = [{"cantiere": "Condominio maria", "cantiere_id": 2, "ore": 9},
+            {"cantiere": "trasferta", "cantiere_id": None, "ore": None,
+             "riassunto": "Viaggio per acquistare le porte da Tecnomat"}]
+    r = _rapportino(db, cantiere_id=2, fuori_cantiere=False, multi_cantiere=True, segmenti_cantieri=segs)
+    out = R.valida_rapportino(r.id, R.ValidaBody(), db=db, user=admin)
+    assert out["stato"] == "validato" and out["cantiere_id"] == 2 and r.multi_cantiere is False
+
+
+def test_viaggio_senza_cantiere_non_diventa_altro_cantiere():
+    dati = {"ore": 9, "lavorazioni": ["Montaggio struttura"],
+            "altri_cantieri": [{"cantiere": "Trasferta", "ore": None, "lavorazioni": ["Acquisto porte"]}]}
+    assert R._togli_viaggi_stesso_cantiere(dati, 39) == []
+    assert dati["ore"] == 9 and "Acquisto porte" in dati["lavorazioni"]
+    assert len(R._togli_viaggi_stesso_cantiere({"altri_cantieri": [{"cantiere": "trasferta"}]}, None)) == 1
+    assert len(R._togli_viaggi_stesso_cantiere({"altri_cantieri": [{"cantiere": "ufficio", "ore": 2}]}, 39)) == 1

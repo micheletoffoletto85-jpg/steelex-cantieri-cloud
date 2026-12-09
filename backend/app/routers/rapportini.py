@@ -564,6 +564,46 @@ def _normalizza_nome(s: Optional[str]) -> str:
     return " ".join(parole)
 
 
+# Blocchi che l'IA separa come "luogo" ma sono solo spostamenti/acquisti per il cantiere
+_LUOGHI_VIAGGIO = {"trasferta", "viaggio", "spostamento", "acquisti", "acquisto", "spesa",
+                   "rifornimento", "approvvigionamento"}
+
+
+def e_blocco_viaggio(seg: dict) -> bool:
+    """Blocco di viaggio/acquisto senza un cantiere proprio."""
+    if not seg or seg.get("cantiere_id"):
+        return False
+    return _normalizza_nome(seg.get("cantiere")) in _LUOGHI_VIAGGIO
+
+
+def segmenti_da_dividere(r) -> list:
+    """Blocchi che contano davvero come cantieri diversi (esclusi i viaggi/acquisti
+    senza cantiere, se il rapportino ha già un cantiere)."""
+    segs = r.segmenti_cantieri or []
+    if not r.cantiere_id:
+        return segs
+    return [s for s in segs if not e_blocco_viaggio(s)]
+
+
+def _togli_viaggi_stesso_cantiere(dati: dict, cantiere_id) -> list:
+    """Viaggio/acquisto senza un cantiere suo (Flavian 09/12: "viaggio di 2 ore per
+    acquistare le porte da Tecnomat" nella giornata sul Pellizzaro) fa parte della
+    giornata sul cantiere principale: non è un secondo cantiere da dividere. Le ore di
+    LAVORO del blocco si sommano; il viaggio no (di solito è già dentro l'orario detto).
+    Ritorna gli altri cantieri rimasti."""
+    altri = []
+    for alt in (dati.get("altri_cantieri") or []):
+        if cantiere_id is not None and e_blocco_viaggio(alt):
+            if alt.get("ore"):
+                dati["ore"] = (dati.get("ore") or 0) + alt["ore"]
+            for l in alt.get("lavorazioni") or []:
+                if l not in (dati.get("lavorazioni") or []):
+                    dati.setdefault("lavorazioni", []).append(l)
+            continue
+        altri.append(alt)
+    return altri
+
+
 def _match_cantiere(nome_rilevato: Optional[str], cantieri: list) -> Optional[int]:
     """Match fuzzy del nome cantiere rilevato (dalla voce, quindi impreciso) con i cantieri
     nel DB: prima sottostringa sul nome/indirizzo normalizzati, poi — se non trova nulla —
@@ -1164,7 +1204,7 @@ async def invia_rapportino(
         # Rilevamento multi-cantiere: Claude segnala se il rapportino parla di più cantieri.
         # Se il nome non corrisponde a nessun cantiere attivo, cantiere_id resta null cosi'
         # l'admin lo vede segnalato e sceglie a mano in fase di divisione.
-        altri = dati_ai.get("altri_cantieri") or []
+        altri = _togli_viaggi_stesso_cantiere(dati_ai, cantiere_id)
         if altri:
             multi_cantiere = True
             segmenti_cantieri = [{
@@ -1933,9 +1973,9 @@ def rianalizza_rapportino(
     if dati.get("descrizione_lavori"):
         r.descrizione_lavori = dati.get("descrizione_lavori")
 
-    altri = dati.get("altri_cantieri") or []
+    cantiere_id_primario = r.cantiere_id or _match_cantiere(dati.get("cantiere"), cantieri_attivi)
+    altri = _togli_viaggi_stesso_cantiere(dati, cantiere_id_primario)
     if altri:
-        cantiere_id_primario = r.cantiere_id or _match_cantiere(dati.get("cantiere"), cantieri_attivi)
         r.multi_cantiere = True
         segmenti = [{
             "cantiere": dati.get("cantiere"), "cantiere_id": cantiere_id_primario,
@@ -2204,10 +2244,13 @@ def valida_rapportino(
         db.commit()
         return _rap_dict(r, db)
 
-    if r.multi_cantiere and len(r.segmenti_cantieri or []) >= 2 and not body.ignora_divisione:
+    if r.multi_cantiere and len(segmenti_da_dividere(r)) >= 2 and not body.ignora_divisione:
         raise HTTPException(409, "Questo rapportino parla di più cantieri: usa «Dividi per cantiere», "
                                  "altrimenti le ore degli altri cantieri vanno perse")
 
+    if r.multi_cantiere and len(segmenti_da_dividere(r)) < 2:
+        # restavano solo viaggi/acquisti per lo stesso cantiere: non è multi-cantiere
+        r.multi_cantiere = False
     cid = None if body.fuori_cantiere else (body.cantiere_id or r.cantiere_id)
     _esegui_validazione(db, r, cid, user, note_admin=body.note_admin)
     db.commit()
