@@ -230,6 +230,14 @@ function MandaFotoCantiere({ r, cantieri = [], conclusi = [] }) {
   )
 }
 
+// Blocchi "trasferta / viaggio / acquisti" senza un cantiere loro: sono parte della
+// giornata sul cantiere del rapportino (es. andare a prendere le porte), non un altro
+// cantiere da dividere. Stessa regola del backend (e_blocco_viaggio).
+const LUOGHI_VIAGGIO = new Set(['trasferta', 'viaggio', 'spostamento', 'acquisti', 'acquisto', 'spesa',
+  'rifornimento', 'approvvigionamento'])
+const normLuogo = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\w\s]/g, ' ').trim()
+const eBloccoViaggio = (r, s) => !!r.cantiere_id && !s.cantiere_id && LUOGHI_VIAGGIO.has(normLuogo(s.cantiere))
+
 function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica, onDividi, onRianalizza, onMaterialeSpesa, cantieri = [] }) {
   const [aperto, setAperto] = useState(false)
   const [noteAdmin, setNoteAdmin] = useState('')
@@ -257,7 +265,10 @@ function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica
   )
   const [rianalizzando, setRianalizzando] = useState(false)
   // Rapportino con più cantieri non ancora diviso: il tasto Valida diventa "Dividi"
-  const multiDaDividere = !!r.multi_cantiere && segmenti.length >= 2 && !dividendo
+  const segmentiReali = (r.segmenti_cantieri || []).filter(s => !eBloccoViaggio(r, s))
+  const viaggiStessoCantiere = (r.segmenti_cantieri || []).filter(s => eBloccoViaggio(r, s))
+  const multiReale = !!r.multi_cantiere && segmentiReali.length >= 2
+  const multiDaDividere = multiReale && !dividendo
 
   const rianalizza = async () => {
     setRianalizzando(true)
@@ -377,7 +388,7 @@ function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica
         <div className="flex items-start justify-between gap-2">
           <p className="text-xs text-gray-500 min-w-0 truncate pt-0.5">{isAdmin ? r.operativo_nome : ''}</p>
           <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
-            {r.multi_cantiere && r.stato !== 'diviso' && (
+            {multiReale && r.stato !== 'diviso' && (
               <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 flex items-center gap-1">
                 <GitBranch size={10} /> multi-cantiere
               </span>
@@ -682,12 +693,18 @@ function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica
             lo segnala in automatico). Disponibile anche dopo la validazione: in quel caso
             ripulisce prima diario e ore già registrate sul cantiere sbagliato */}
         {isAdmin && (r.stato === 'inviato' || r.stato === 'validato') && (
-          <div className={`mt-3 rounded-xl p-3 space-y-2 ${dividendo || r.multi_cantiere ? 'bg-purple-50 border border-purple-200' : ''}`}>
-            {r.multi_cantiere && (
+          <div className={`mt-3 rounded-xl p-3 space-y-2 ${dividendo || multiReale ? 'bg-purple-50 border border-purple-200' : ''}`}>
+            {!multiReale && viaggiStessoCantiere.length > 0 && !dividendo && (
+              <p className="text-xs text-gray-500">
+                Viaggio/acquisto ({viaggiStessoCantiere.map(s => s.riassunto || s.testo).join('; ')}) conteggiato
+                nella giornata su questo cantiere.
+              </p>
+            )}
+            {multiReale && (
               <div className="flex items-center gap-1.5">
                 <GitBranch size={13} className="text-purple-600"/>
                 <p className="text-xs font-semibold text-purple-800">
-                  L'IA ha rilevato {segmenti.length || 2} cantieri diversi in questo rapportino
+                  L'IA ha rilevato {segmentiReali.length} cantieri diversi in questo rapportino
                 </p>
               </div>
             )}
@@ -840,7 +857,7 @@ function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica
               tutto su un cantiere solo resta possibile, ma va confermato */}
           {multiDaDividere && (
             <p className="text-xs text-purple-800 bg-purple-50 border border-purple-200 rounded-lg px-3 py-2">
-              Questo rapportino parla di {segmenti.length} cantieri: dividilo, altrimenti le ore degli altri cantieri vanno perse.
+              Questo rapportino parla di {segmentiReali.length} cantieri: dividilo, altrimenti le ore degli altri cantieri vanno perse.
             </p>
           )}
           <div className="flex gap-2">
