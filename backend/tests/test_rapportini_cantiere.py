@@ -141,8 +141,17 @@ def test_viaggio_per_lo_stesso_cantiere_si_valida_senza_dividere(db):
 
 def test_viaggio_senza_cantiere_non_diventa_altro_cantiere():
     dati = {"ore": 9, "lavorazioni": ["Montaggio struttura"],
-            "altri_cantieri": [{"cantiere": "Trasferta", "ore": None, "lavorazioni": ["Acquisto porte"]}]}
+            "altri_cantieri": [{"cantiere": "Trasferta", "ore": None, "lavorazioni": ["Acquisto porte"],
+                                "testo": "Viaggio di 2 ore per le porte da Tecnomat. Il ritorno ha preso 55 minuti."}]}
     assert R._togli_viaggi_stesso_cantiere(dati, 39) == []
     assert dati["ore"] == 9 and "Acquisto porte" in dati["lavorazioni"]
+    assert dati["ore_viaggio"] == 0.92      # il ritorno a casa sì, il giro dal fornitore no
     assert len(R._togli_viaggi_stesso_cantiere({"altri_cantieri": [{"cantiere": "trasferta"}]}, None)) == 1
     assert len(R._togli_viaggi_stesso_cantiere({"altri_cantieri": [{"cantiere": "ufficio", "ore": 2}]}, 39)) == 1
+
+
+def test_viaggio_casa():
+    assert R._viaggio_casa("Il ritorno ha preso 55 minuti.") == 0.92
+    assert R._viaggio_casa("Andata un'ora e ritorno mezz'ora") == 1.5
+    assert R._viaggio_casa("Viaggio di 2 ore per le porte da Tecnomat.") is None
+    assert R._viaggio_casa("Rientro a casa 1 ora e 15 minuti") == 1.25

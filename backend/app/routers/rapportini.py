@@ -576,6 +576,32 @@ def e_blocco_viaggio(seg: dict) -> bool:
     return _normalizza_nome(seg.get("cantiere")) in _LUOGHI_VIAGGIO
 
 
+_FRASE_CASA = re.compile(r"\b(ritorn\w*|rientr\w*|andata|tornat\w*|torna\w*|a casa|da casa)\b", re.IGNORECASE)
+_DURATA_VIAGGIO = re.compile(
+    r"(?:(\d+(?:[.,]\d+)?)\s*(?:ore|ora|h)\b(?:\s*e\s*(\d+)\s*min\w*)?)"
+    r"|(?:(\d+)\s*min\w*)|(?:\b(un['’]\s*ora|mezz['’]\s*ora)\b(?:\s*e\s*(\d+)\s*min\w*)?)",
+    re.IGNORECASE)
+
+
+def _viaggio_casa(testo: str) -> Optional[float]:
+    """Ore di viaggio casa↔cantiere dette in un blocco ("il ritorno ha preso 55 minuti"):
+    solo le frasi che parlano di andata/ritorno. I giri durante la giornata (fornitore,
+    negozio) sono già dentro l'orario di lavoro detto e non si contano qui."""
+    tot = 0.0
+    for frase in re.split(r"[.;\n]+", testo or ""):
+        if not _FRASE_CASA.search(frase):
+            continue
+        for m in _DURATA_VIAGGIO.finditer(frase):
+            ore, min_dopo_ore, solo_min, parola, min_dopo_parola = m.groups()
+            if ore:
+                tot += float(ore.replace(",", ".")) + (int(min_dopo_ore) / 60 if min_dopo_ore else 0)
+            elif solo_min:
+                tot += int(solo_min) / 60
+            elif parola:
+                tot += (1.0 if parola.lower().startswith("un") else 0.5) + (int(min_dopo_parola) / 60 if min_dopo_parola else 0)
+    return round(tot, 2) if 0 < tot <= 6 else None
+
+
 def segmenti_da_dividere(r) -> list:
     """Blocchi che contano davvero come cantieri diversi (esclusi i viaggi/acquisti
     senza cantiere, se il rapportino ha già un cantiere)."""
@@ -589,13 +615,17 @@ def _togli_viaggi_stesso_cantiere(dati: dict, cantiere_id) -> list:
     """Viaggio/acquisto senza un cantiere suo (Flavian 09/12: "viaggio di 2 ore per
     acquistare le porte da Tecnomat" nella giornata sul Pellizzaro) fa parte della
     giornata sul cantiere principale: non è un secondo cantiere da dividere. Le ore di
-    LAVORO del blocco si sommano; il viaggio no (di solito è già dentro l'orario detto).
+    LAVORO del blocco si sommano; del viaggio solo andata/ritorno da casa ("il ritorno
+    ha preso 55 minuti"): il giro dal fornitore è già dentro l'orario detto.
     Ritorna gli altri cantieri rimasti."""
     altri = []
     for alt in (dati.get("altri_cantieri") or []):
         if cantiere_id is not None and e_blocco_viaggio(alt):
             if alt.get("ore"):
                 dati["ore"] = (dati.get("ore") or 0) + alt["ore"]
+            casa = _viaggio_casa(alt.get("testo"))
+            if casa and not dati.get("ore_viaggio"):
+                dati["ore_viaggio"] = casa
             for l in alt.get("lavorazioni") or []:
                 if l not in (dati.get("lavorazioni") or []):
                     dati.setdefault("lavorazioni", []).append(l)
