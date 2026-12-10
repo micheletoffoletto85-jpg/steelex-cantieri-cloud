@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react'
+import { useQueryClient } from 'react-query'
 import api from './api'
 
 const AuthContext = createContext(null)
@@ -6,6 +7,9 @@ const AuthContext = createContext(null)
 export function AuthProvider({ children }) {
   const [utente, setUtente] = useState(null)
   const [loading, setLoading] = useState(true)
+  // Al cambio utente si buttano i dati in memoria: sullo stesso telefono il nuovo
+  // utente non deve vedere (nemmeno per pochi minuti) quelli del precedente
+  const queryClient = useQueryClient()
 
   useEffect(() => {
     const token = localStorage.getItem('token')
@@ -21,6 +25,7 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const r = await api.post('/auth/login', { email: (email || '').trim().toLowerCase(), password })
+    queryClient.clear()
     localStorage.setItem('token', r.data.access_token)
     if (r.data.refresh_token) localStorage.setItem('refresh_token', r.data.refresh_token)
     setUtente(r.data.utente)
@@ -30,6 +35,7 @@ export function AuthProvider({ children }) {
   const logout = () => {
     localStorage.removeItem('token')
     localStorage.removeItem('refresh_token')
+    queryClient.clear()
     setUtente(null)
   }
 
