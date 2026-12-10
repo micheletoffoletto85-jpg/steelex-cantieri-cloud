@@ -59,7 +59,7 @@ export function comuneDa(cantiere) {
   return ultima.replace(/\([A-Za-z]{2}\)/g, '').replace(/\b\d{5}\b/g, '').replace(/\s+/g, ' ').trim()
 }
 
-export default function MeteoMappa({ cantiere }) {
+export default function MeteoMappa({ cantiere, posizionePrima = false }) {
   const comune = comuneDa(cantiere)
   const indirizzoCompleto = [cantiere.indirizzo, cantiere.citta, cantiere.provincia].filter(Boolean).join(', ')
 
@@ -81,8 +81,8 @@ export default function MeteoMappa({ cantiere }) {
 
   return (
     <div className="grid md:grid-cols-2 gap-4">
-      {/* ── Meteo 3 giorni ── */}
-      <div className="card space-y-3">
+      {/* ── Meteo 3 giorni ── (posizionePrima: scheda Lavoro, prima dove si va poi il tempo) */}
+      <div className={`card space-y-3 ${posizionePrima ? 'order-2' : ''}`}>
         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-1.5">
           ⛅ Meteo — {comune || 'cantiere'}
         </p>
@@ -131,7 +131,7 @@ export default function MeteoMappa({ cantiere }) {
       </div>
 
       {/* ── Mappa Google ── */}
-      <div className="card space-y-3">
+      <div className={`card space-y-3 ${posizionePrima ? 'order-1' : ''}`}>
         <div className="flex items-center justify-between">
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-1.5">
             <MapPin size={13} /> Posizione

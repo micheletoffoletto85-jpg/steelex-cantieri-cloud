@@ -5,6 +5,7 @@ import { ArrowLeft, Edit2, Save, X, MapPin, Calendar, Euro, BookOpen, Plus, Tras
 import EconomiaTab from './EconomiaTab'
 import ChiusuraTab from './ChiusuraTab'
 import MisureTab from './MisureTab'
+import LavoroTab from './LavoroTab'
 import MeteoMappa from '../components/MeteoMappa'
 import MaterialiUsati from '../components/MaterialiUsati'
 import ClienteView from './ClienteView'
@@ -31,7 +32,10 @@ export default function CantierePage() {
   const navigate = useNavigate()
   const { hash } = useLocation()
   const qc = useQueryClient()
-  const [tab, setTab] = useState(hash ? hash.slice(1) : 'info')
+  const { utente } = useAuth()
+  // Operatori: si apre sulla scheda "Lavoro" (dove, meteo, cosa fare, bolle)
+  const tabIniziale = ['artigiano', 'operativo', 'capo_cantiere_sub'].includes(utente?.ruolo) ? 'lavoro' : 'info'
+  const [tab, setTab] = useState(hash ? hash.slice(1) : tabIniziale)
   const [editing, setEditing] = useState(false)
   const [elimina, setElimina] = useState(false)
   const [form, setForm] = useState(null)
@@ -39,7 +43,6 @@ export default function CantierePage() {
   // Segui l'hash anche a pagina già aperta (click su notifica → cambia tab)
   useEffect(() => { if (hash) setTab(hash.slice(1)) }, [hash])
 
-  const { utente } = useAuth()
   const isCliente = utente?.ruolo === 'cliente'
   const { data: cantiere, isLoading } = useQuery(['cantiere', id], () => api.get(`/cantieri/${id}`).then(r => r.data), {
     enabled: !!utente,
@@ -120,6 +123,7 @@ export default function CantierePage() {
       {/* Tab bar — scroll orizzontale su mobile */}
       {(() => {
         const tabs = [
+          ...(!['cliente','fornitore'].includes(ruolo) ? [['lavoro','Lavoro',HardHat]] : []),
           ['info','Info',null],
           ...(isStaffInterno || isStaffExt ? [['team','Team',Users]] : []),
           ...(!['cliente','fornitore'].includes(ruolo) ? [
@@ -146,6 +150,7 @@ export default function CantierePage() {
         )
       })()}
 
+      {tab === 'lavoro'        && <LavoroTab cantiere={cantiere} />}
       {tab === 'info'          && <InfoTab cantiere={cantiere} editing={editing} form={form} set={set} utente={utente} />}
       {tab === 'team' && (isStaffInterno || isStaffExt) && <TeamTab cantiereId={id} utente={utente} />}
       {tab === 'gantt'         && <GanttTab cantiereId={id} cantiere={cantiere} />}

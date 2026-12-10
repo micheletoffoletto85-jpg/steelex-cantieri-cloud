@@ -270,7 +270,11 @@ function ProgrammazioneWidget() {
                         <div key={t} className="flex items-baseline gap-1.5">
                           <span className="text-[9px] font-bold text-gray-400 w-3">{t}</span>
                           <p className="text-sm font-semibold text-gray-800">
-                            {turni[t]?.cantiere_nome || <span className="text-gray-300 italic font-normal">—</span>}
+                            {turni[t]?.cantiere_nome
+                              ? (turni[t].cantiere_id
+                                ? <Link to={`/cantieri/${turni[t].cantiere_id}#lavoro`} className="underline decoration-gray-300 underline-offset-2">{turni[t].cantiere_nome}</Link>
+                                : turni[t].cantiere_nome)
+                              : <span className="text-gray-300 italic font-normal">—</span>}
                             {turni[t]?.lavorazione && <span className="font-normal text-gray-500"> · {turni[t].lavorazione}</span>}
                           </p>
                         </div>
@@ -280,7 +284,9 @@ function ProgrammazioneWidget() {
                     <>
                       <td className="px-3 py-2">
                         <p className={`text-sm ${info?.cantiere_nome ? 'font-semibold text-gray-800' : 'text-gray-300 italic'}`}>
-                          {info?.cantiere_nome || '—'}
+                          {info?.cantiere_nome && info?.cantiere_id
+                            ? <Link to={`/cantieri/${info.cantiere_id}#lavoro`} className="underline decoration-gray-300 underline-offset-2">{info.cantiere_nome}</Link>
+                            : (info?.cantiere_nome || '—')}
                           {info?.cantiere_nome && mezzaGiornata && (
                             <span className="font-normal text-gray-400 text-xs"> ({mezzaGiornata === 'M' ? 'mattina' : 'pomeriggio'})</span>
                           )}
@@ -594,6 +600,30 @@ function ArtigianoDashboard({ utente, cantieri }) {
       {/* Programmazione settimana */}
       <ProgrammazioneWidget/>
 
+      {/* I miei cantieri: si aprono sulla scheda Lavoro (dove, meteo, cosa fare, bolle) */}
+      {(() => {
+        const attivi = cantieri.filter(c => !['completato', 'annullato', 'archiviato'].includes(c.stato))
+        if (!attivi.length) return null
+        return (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide px-1">I tuoi cantieri</p>
+            {attivi.map(c => (
+              <Link key={c.id} to={`/cantieri/${c.id}#lavoro`}
+                className="flex items-center gap-3 bg-white rounded-xl border border-gray-100 shadow-sm p-3.5 min-h-[60px] hover:border-steelex-orange transition-colors">
+                <div className="w-10 h-10 rounded-lg bg-orange-50 flex items-center justify-center flex-shrink-0">
+                  <HardHat size={18} className="text-steelex-orange" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-gray-900 text-[15px] truncate">{c.nome}</p>
+                  <p className="text-xs text-gray-400 truncate">{[c.indirizzo, c.citta].filter(Boolean).join(', ') || 'Cosa fare, meteo, posizione'}</p>
+                </div>
+                <ChevronRight size={16} className="text-gray-400 flex-shrink-0" />
+              </Link>
+            ))}
+          </div>
+        )
+      })()}
+
       {/* ── Banner manca rapportino ── */}
       {(() => {
         const ieri = dayjs().subtract(1, 'day').format('YYYY-MM-DD')
@@ -803,25 +833,6 @@ function ArtigianoDashboard({ utente, cantieri }) {
         </div>
       )}
 
-      {/* Cantieri assegnati */}
-      {cantieri.length > 0 && (
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide px-1">I tuoi cantieri</p>
-          {cantieri.map(c => (
-            <a key={c.id} href={`/cantieri/${c.id}`}
-              className="flex items-center gap-3 bg-white rounded-xl border border-gray-100 shadow-sm p-3.5 hover:border-steelex-orange transition-colors">
-              <div className="w-9 h-9 rounded-lg bg-orange-50 flex items-center justify-center flex-shrink-0">
-                <HardHat size={16} className="text-steelex-orange" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-gray-900 text-sm truncate">{c.nome}</p>
-                {c.indirizzo && <p className="text-xs text-gray-400 truncate">{c.indirizzo}</p>}
-              </div>
-              <ChevronRight size={15} className="text-gray-400 flex-shrink-0" />
-            </a>
-          ))}
-        </div>
-      )}
     </div>
   )
 }
