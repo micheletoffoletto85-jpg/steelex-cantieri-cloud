@@ -217,6 +217,53 @@ function ClienteDashboard({ utente, cantieri, isLoading }) {
 const GIORNI_LABEL_P = { lun:'Lun', mar:'Mar', mer:'Mer', gio:'Gio', ven:'Ven', sab:'Sab', dom:'Dom' }
 const GIORNI_ORDINE_P = ['lun','mar','mer','gio','ven','sab']
 
+// Nome breve del cantiere: "Sig. Mario Rossi — Via Roma 1, Thiene" → "Sig. Mario Rossi"
+function nomeBreve(nome) {
+  return (nome || '').split(' — ')[0].trim() || nome
+}
+
+// Card "Oggi" in cima alla pagina dell'operatore: dove si va e cosa si fa
+function OggiCard() {
+  const { data: prog } = useQuery('mia-programmazione',
+    () => api.get('/programmazione/mia').then(r => r.data), { staleTime: 60000 })
+  if (!prog) return null
+  const g = ['dom','lun','mar','mer','gio','ven','sab'][new Date().getDay()]
+  const info = prog.giorni?.[g]
+  const turni = info?.turni ? [info.turni.M, info.turni.P].filter(Boolean) : []
+  // Turni della giornata raggruppati per cantiere: mattina e pomeriggio sullo
+  // stesso cantiere = un solo blocco, con le lavorazioni (senza doppioni)
+  const gruppi = []
+  for (const t of turni.length ? turni : (info ? [info] : [])) {
+    if (!t.cantiere_nome) continue
+    const k = t.cantiere_id || t.cantiere_nome
+    let gr = gruppi.find(x => x.k === k)
+    if (!gr) { gr = { k, t, lavori: [] }; gruppi.push(gr) }
+    for (const pezzo of (t.lavorazione || '').split(' + ').map(x => x.trim()).filter(Boolean)) {
+      if (!gr.lavori.includes(pezzo)) gr.lavori.push(pezzo)
+    }
+  }
+  if (!gruppi.length) return null
+  return (
+    <div className="bg-white rounded-2xl border-2 border-steelex-orange shadow-sm p-4 space-y-3">
+      <p className="text-xs font-bold text-steelex-orange uppercase tracking-wide">Oggi</p>
+      {gruppi.map(({ k, t, lavori }) => (
+        <div key={k} className="space-y-1.5">
+          <p className="text-lg font-bold text-gray-900 leading-tight">{nomeBreve(t.cantiere_nome)}</p>
+          {lavori.slice(0, 3).map(l => (
+            <p key={l} className="text-sm text-gray-600 line-clamp-2 pl-2 border-l-2 border-orange-200">{l}</p>
+          ))}
+          {t.cantiere_id && (
+            <Link to={`/cantieri/${t.cantiere_id}#lavoro`}
+              className="mt-1 flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-steelex-orange text-white font-semibold text-sm hover:bg-steelex-orange-press">
+              <HardHat size={16}/> Apri il cantiere: dove, meteo, cosa fare <ChevronRight size={16}/>
+            </Link>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function ProgrammazioneWidget() {
   const { data: prog, isLoading } = useQuery('mia-programmazione',
     () => api.get('/programmazione/mia').then(r => r.data), { staleTime: 60000 })
@@ -255,7 +302,7 @@ function ProgrammazioneWidget() {
               // Turni M/P dal Gantt operatori: se differiscono, mostra due righe
               const turni = info?.turni
               const mpDiversi = turni && turni.M && turni.P &&
-                (turni.M.cantiere_id !== turni.P.cantiere_id || turni.M.lavorazione !== turni.P.lavorazione)
+                turni.M.cantiere_id !== turni.P.cantiere_id   // stesso cantiere: una riga sola (a grandi linee)
               const mezzaGiornata = turni && (!turni.M || !turni.P) ? (turni.M ? 'M' : 'P') : null
               return (
                 <tr key={g} className={isOggi ? 'bg-orange-50' : ''}>
@@ -272,10 +319,10 @@ function ProgrammazioneWidget() {
                           <p className="text-sm font-semibold text-gray-800">
                             {turni[t]?.cantiere_nome
                               ? (turni[t].cantiere_id
-                                ? <Link to={`/cantieri/${turni[t].cantiere_id}#lavoro`} className="underline decoration-gray-300 underline-offset-2">{turni[t].cantiere_nome}</Link>
-                                : turni[t].cantiere_nome)
+                                ? <Link to={`/cantieri/${turni[t].cantiere_id}#lavoro`} className="underline decoration-gray-300 underline-offset-2">{nomeBreve(turni[t].cantiere_nome)}</Link>
+                                : nomeBreve(turni[t].cantiere_nome))
                               : <span className="text-gray-300 italic font-normal">—</span>}
-                            {turni[t]?.lavorazione && <span className="font-normal text-gray-500"> · {turni[t].lavorazione}</span>}
+                            {turni[t]?.lavorazione && <span className="block font-normal text-gray-500 line-clamp-2">{turni[t].lavorazione}</span>}
                           </p>
                         </div>
                       ))}
@@ -285,15 +332,15 @@ function ProgrammazioneWidget() {
                       <td className="px-3 py-2">
                         <p className={`text-sm ${info?.cantiere_nome ? 'font-semibold text-gray-800' : 'text-gray-300 italic'}`}>
                           {info?.cantiere_nome && info?.cantiere_id
-                            ? <Link to={`/cantieri/${info.cantiere_id}#lavoro`} className="underline decoration-gray-300 underline-offset-2">{info.cantiere_nome}</Link>
-                            : (info?.cantiere_nome || '—')}
+                            ? <Link to={`/cantieri/${info.cantiere_id}#lavoro`} className="underline decoration-gray-300 underline-offset-2">{nomeBreve(info.cantiere_nome)}</Link>
+                            : (nomeBreve(info?.cantiere_nome) || '—')}
                           {info?.cantiere_nome && mezzaGiornata && (
                             <span className="font-normal text-gray-400 text-xs"> ({mezzaGiornata === 'M' ? 'mattina' : 'pomeriggio'})</span>
                           )}
                         </p>
                       </td>
                       <td className="px-3 py-2">
-                        <p className={`text-sm ${info?.lavorazione ? 'text-gray-600' : 'text-gray-300 italic'}`}>
+                        <p className={`text-sm line-clamp-2 ${info?.lavorazione ? 'text-gray-600' : 'text-gray-300 italic'}`} title={info?.lavorazione || ''}>
                           {info?.lavorazione || '—'}
                         </p>
                       </td>
@@ -597,32 +644,8 @@ function ArtigianoDashboard({ utente, cantieri }) {
         </div>
       </div>
 
-      {/* Programmazione settimana */}
-      <ProgrammazioneWidget/>
-
-      {/* I miei cantieri: si aprono sulla scheda Lavoro (dove, meteo, cosa fare, bolle) */}
-      {(() => {
-        const attivi = cantieri.filter(c => !['completato', 'annullato', 'archiviato'].includes(c.stato))
-        if (!attivi.length) return null
-        return (
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide px-1">I tuoi cantieri</p>
-            {attivi.map(c => (
-              <Link key={c.id} to={`/cantieri/${c.id}#lavoro`}
-                className="flex items-center gap-3 bg-white rounded-xl border border-gray-100 shadow-sm p-3.5 min-h-[60px] hover:border-steelex-orange transition-colors">
-                <div className="w-10 h-10 rounded-lg bg-orange-50 flex items-center justify-center flex-shrink-0">
-                  <HardHat size={18} className="text-steelex-orange" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-gray-900 text-[15px] truncate">{c.nome}</p>
-                  <p className="text-xs text-gray-400 truncate">{[c.indirizzo, c.citta].filter(Boolean).join(', ') || 'Cosa fare, meteo, posizione'}</p>
-                </div>
-                <ChevronRight size={16} className="text-gray-400 flex-shrink-0" />
-              </Link>
-            ))}
-          </div>
-        )
-      })()}
+      {/* Oggi: dove si va e cosa si fa, con il link al cantiere */}
+      <OggiCard />
 
       {/* ── Banner manca rapportino ── */}
       {(() => {
@@ -809,6 +832,33 @@ function ArtigianoDashboard({ utente, cantieri }) {
           </div>
         </div>
       )}
+
+      {/* Programmazione settimana */}
+      <ProgrammazioneWidget/>
+
+      {/* I miei cantieri: si aprono sulla scheda Lavoro (dove, meteo, cosa fare, bolle) */}
+      {(() => {
+        const attivi = cantieri.filter(c => !['completato', 'annullato', 'archiviato'].includes(c.stato))
+        if (!attivi.length) return null
+        return (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide px-1">I tuoi cantieri</p>
+            {attivi.map(c => (
+              <Link key={c.id} to={`/cantieri/${c.id}#lavoro`}
+                className="flex items-center gap-3 bg-white rounded-xl border border-gray-100 shadow-sm p-3.5 min-h-[60px] hover:border-steelex-orange transition-colors">
+                <div className="w-10 h-10 rounded-lg bg-orange-50 flex items-center justify-center flex-shrink-0">
+                  <HardHat size={18} className="text-steelex-orange" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-gray-900 text-[15px] truncate">{nomeBreve(c.nome)}</p>
+                  <p className="text-xs text-gray-400 truncate">{[c.indirizzo, c.citta].filter(Boolean).join(', ') || 'Cosa fare, meteo, posizione'}</p>
+                </div>
+                <ChevronRight size={16} className="text-gray-400 flex-shrink-0" />
+              </Link>
+            ))}
+          </div>
+        )
+      })()}
 
       {/* Ultimo rapportino inviato */}
       {ultimoRapportino && fase !== 'done' && (
