@@ -66,7 +66,7 @@ def heic_in_jpg(contenuto: bytes, estensione: str) -> tuple[bytes, str]:
         return contenuto, estensione
 
 
-def salva_file(contenuto: bytes, cartella: str, estensione: str) -> tuple[str, str]:
+def salva_file(contenuto: bytes, cartella: str, estensione: str, content_type: str | None = None) -> tuple[str, str]:
     """
     Salva il file e restituisce (url_pubblica, percorso_locale_o_chiave).
     url_pubblica: URL usata per visualizzare il file nel frontend.
@@ -79,7 +79,8 @@ def salva_file(contenuto: bytes, cartella: str, estensione: str) -> tuple[str, s
     client = _r2_client()
     if client:
         # Carica su R2
-        content_type = _content_type(estensione)
+        # content_type esplicito: es. video .mp4 (la mappa lo darebbe come audio)
+        content_type = content_type or _content_type(estensione)
         client.put_object(
             Bucket=settings.R2_BUCKET_NAME,
             Key=chiave,
