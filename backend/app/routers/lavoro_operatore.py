@@ -90,6 +90,16 @@ def _lavorazioni(db: Session, cantiere_id: int) -> dict:
             "fonte": "preventivo accettato" if base else None}
 
 
+def _stato_di_fatto(db, cantiere_id: int) -> list:
+    from app.routers.stato_di_fatto import elenco
+    try:
+        return elenco(db, cantiere_id)
+    except Exception:  # noqa: BLE001 — la pagina deve aprirsi comunque
+        import logging
+        logging.getLogger(__name__).exception("Stato di fatto, cantiere %s", cantiere_id)
+        return []
+
+
 @router.get("/{cantiere_id}/lavoro")
 def lavoro_cantiere(cantiere_id: int, db: Session = Depends(get_db), user: Utente = Depends(get_current_user)):
     from app.models.cantiere import Cantiere
@@ -106,5 +116,7 @@ def lavoro_cantiere(cantiere_id: int, db: Session = Depends(get_db), user: Utent
                      "citta": c.citta, "provincia": c.provincia, "stato": getattr(c.stato, "value", c.stato)},
         "miei_turni": _miei_turni(db, cantiere_id, user),
         "lavorazioni": _lavorazioni(db, cantiere_id),
+        # foto e video del sopralluogo (admin/amministrazione/capo cantiere)
+        "stato_di_fatto": _stato_di_fatto(db, cantiere_id),
         "puo_caricare_bolle": ruolo(user) in RUOLI_ECONOMIA | RUOLI_OPERATORI,
     }

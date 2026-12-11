@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import dayjs from 'dayjs'
 import api from '../lib/api'
 import MeteoMappa from '../components/MeteoMappa'
+import { GalleriaStatoDiFatto } from '../components/StatoDiFatto'
 
 /* Scheda "Lavoro" del cantiere — pensata per gli operatori in cantiere:
    dove si trova, che tempo fa, cosa c'è da fare (le voci del preventivo così
@@ -22,10 +23,11 @@ export default function LavoroTab({ cantiere }) {
 
   return (
     <div className="space-y-4">
-      {data.puo_caricare_bolle && <CaricaBolla cantiereId={id} />}
       <MeteoMappa cantiere={cantiere} posizionePrima />
+      <GalleriaStatoDiFatto elementi={data.stato_di_fatto || []} />
       {data.miei_turni.length > 0 && <MieiTurni turni={data.miei_turni} />}
       <DaFare lavorazioni={data.lavorazioni} />
+      {data.puo_caricare_bolle && <CaricaBolla cantiereId={id} />}
       <MieBolle cantiereId={id} />
     </div>
   )

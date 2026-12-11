@@ -116,3 +116,38 @@ def test_pagina_lavoro(monkeypatch):
     assert out["lavorazioni"]["extra"][0]["quantita"] is None
     assert out["miei_turni"][0]["turni"][0]["cosa"] == "Pareti piano terra"
     assert out["puo_caricare_bolle"]
+
+
+# ── stato di fatto: foto/video del sopralluogo per gli operatori ─────────────
+
+def test_stato_di_fatto_caricato_dal_capo_cantiere_lo_vede_l_operatore(monkeypatch):
+    from starlette.datastructures import UploadFile, Headers
+    from app.routers import stato_di_fatto as SF
+    import app.storage as ST
+    db, c, op = _db(monkeypatch)
+    capo = Utente(email="cc@x.it", nome="Marco", cognome="B", password_hash="x", ruolo="capo_cantiere")
+    db.add(capo); db.commit()
+    salvati = []
+    monkeypatch.setattr(ST, "salva_file", lambda cont, cartella, ext, ct=None: salvati.append((ext, ct)) or
+                        (f"https://r2/{cartella}/x{ext}", f"{cartella}/x{ext}"))
+    up = lambda nome, tipo: UploadFile(file=io.BytesIO(b"123"), filename=nome, headers=Headers({"content-type": tipo}))
+    video = asyncio.run(SF.carica(c.id, up("IMG_0001.MOV", "video/quicktime"), "Bagno prima dei lavori", db, capo))
+    foto = asyncio.run(SF.carica(c.id, up("p.jpg", "image/jpeg"), "", db, capo))
+    assert video["tipo"] == "video" and salvati[0] == (".mov", "video/quicktime")
+    assert foto["tipo"] == "foto" and salvati[1] == (".jpg", None)
+    # l'operatore non carica, ma lo vede nella pagina Lavoro
+    with pytest.raises(HTTPException):
+        asyncio.run(SF.carica(c.id, up("p.jpg", "image/jpeg"), "", db, op))
+    pagina = RL.lavoro_cantiere(c.id, db, op)
+    assert {x["tipo"] for x in pagina["stato_di_fatto"]} == {"foto", "video"}
+    assert any(x["nota"] == "Bagno prima dei lavori" for x in pagina["stato_di_fatto"])
+    # cliente escluso
+    cliente = SimpleNamespace(id=77, ruolo=SimpleNamespace(value="cliente"))
+    with pytest.raises(HTTPException):
+        SF.lista(c.id, db, cliente)
+    # lo toglie chi l'ha caricato (o l'amministrazione), non l'operatore
+    monkeypatch.setattr(ST, "elimina_file", lambda *a, **k: None)
+    with pytest.raises(HTTPException):
+        SF.elimina(c.id, video["id"], db, op)
+    SF.elimina(c.id, video["id"], db, capo)
+    assert len(SF.lista(c.id, db, op)["elementi"]) == 1

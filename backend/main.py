@@ -22,6 +22,7 @@ from app.routers import dashboard as dashboard_router
 from app.routers import rapportini as rapportini_router
 from app.routers import bolle as bolle_router
 from app.routers import lavoro_operatore as lavoro_router
+from app.routers import stato_di_fatto as stato_di_fatto_router
 from app.routers import programmazione as programmazione_router
 from app.routers import error_log as error_log_router
 from app.routers import appunti as appunti_router
@@ -395,6 +396,7 @@ app.include_router(ore_lavorate_router.router, prefix="/api/v1")
 app.include_router(contabilita_router.router, prefix="/api/v1")
 app.include_router(bolle_router.router, prefix="/api/v1")
 app.include_router(lavoro_router.router, prefix="/api/v1")
+app.include_router(stato_di_fatto_router.router, prefix="/api/v1")
 
 @app.get("/")
 def root():

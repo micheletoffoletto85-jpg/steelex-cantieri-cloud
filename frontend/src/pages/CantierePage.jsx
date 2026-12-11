@@ -6,6 +6,7 @@ import EconomiaTab from './EconomiaTab'
 import ChiusuraTab from './ChiusuraTab'
 import MisureTab from './MisureTab'
 import LavoroTab from './LavoroTab'
+import { StatoDiFattoCard } from '../components/StatoDiFatto'
 import MeteoMappa from '../components/MeteoMappa'
 import MaterialiUsati from '../components/MaterialiUsati'
 import ClienteView from './ClienteView'
@@ -27,21 +28,27 @@ const STATO_PILL = {
 }
 const STATO_LABEL = { preventivo: 'Preventivo', in_corso: 'In Corso', sospeso: 'Sospeso', completato: 'Completato', annullato: 'Annullato' }
 
+// Ruoli che lavorano in cantiere: per loro la scheda "Lavoro"
+const OPERATORI = ['artigiano', 'capo_cantiere_sub', 'operativo']
+
 export default function CantierePage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { hash } = useLocation()
   const qc = useQueryClient()
   const { utente } = useAuth()
-  // Operatori: si apre sulla scheda "Lavoro" (dove, meteo, cosa fare, bolle)
-  const tabIniziale = ['artigiano', 'operativo', 'capo_cantiere_sub'].includes(utente?.ruolo) ? 'lavoro' : 'info'
-  const [tab, setTab] = useState(hash ? hash.slice(1) : tabIniziale)
+  // Solo gli operatori hanno la scheda "Lavoro" (dove, meteo, stato di fatto, cosa
+  // fare, bolle) e si apre su quella; admin, amministrazione e gli altri: vista di sempre
+  const isOperatore = OPERATORI.includes(utente?.ruolo)
+  const tabIniziale = isOperatore ? 'lavoro' : 'info'
+  const daHash = h => (h === 'lavoro' && !isOperatore ? 'info' : h)
+  const [tab, setTab] = useState(hash ? daHash(hash.slice(1)) : tabIniziale)
   const [editing, setEditing] = useState(false)
   const [elimina, setElimina] = useState(false)
   const [form, setForm] = useState(null)
 
   // Segui l'hash anche a pagina già aperta (click su notifica → cambia tab)
-  useEffect(() => { if (hash) setTab(hash.slice(1)) }, [hash])
+  useEffect(() => { if (hash) setTab(daHash(hash.slice(1))) }, [hash, isOperatore])
 
   const isCliente = utente?.ruolo === 'cliente'
   const { data: cantiere, isLoading } = useQuery(['cantiere', id], () => api.get(`/cantieri/${id}`).then(r => r.data), {
@@ -123,7 +130,7 @@ export default function CantierePage() {
       {/* Tab bar — scroll orizzontale su mobile */}
       {(() => {
         const tabs = [
-          ...(!['cliente','fornitore'].includes(ruolo) ? [['lavoro','Lavoro',HardHat]] : []),
+          ...(OPERATORI.includes(ruolo) ? [['lavoro','Lavoro',HardHat]] : []),
           ['info','Info',null],
           ...(isStaffInterno || isStaffExt ? [['team','Team',Users]] : []),
           ...(!['cliente','fornitore'].includes(ruolo) ? [
@@ -3155,6 +3162,9 @@ function FotoTab({ cantiereId, utente }) {
 
   return (
     <div className="space-y-3">
+      {/* Stato di fatto: foto/video del sopralluogo per gli operatori */}
+      <StatoDiFattoCard cantiereId={cantiereId} utente={utente} comprimi={comprimiImmagine} />
+
       {/* Header con pulsante upload */}
       <div className="flex items-center justify-between gap-2">
         <div>
