@@ -4,10 +4,13 @@
  * Mobile: griglia M/P sovrapposta (mattina sopra, pomeriggio sotto)
  *   - modalità normale: scroll orizzontale + click per popover
  *   - modalità assegna (FAB): touch drag per assegnare più celle
+ * Modalità "Sposta" (desktop e mobile): si prende una barra (tutta o solo il giorno)
+ * e la si trascina su un altro operatore e/o giorno. Se l'arrivo è occupato i turni
+ * si scambiano (chi c'era prende il posto lasciato libero). Annullabile dal toast.
  */
-import React, { useState, useMemo, useRef, useEffect } from 'react'
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
-import { ChevronLeft, ChevronRight, X, Users, CalendarDays, Calendar, PenLine, Send } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, Users, CalendarDays, Calendar, PenLine, Send, Move } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -45,6 +48,136 @@ const labelAss = ass => isLibera(ass) ? (testoAltro(ass) || TIPI_LIBERI[ass.tipo
 const dettaglioAss = ass => (!ass || testoAltro(ass)) ? '' : (ass.lavorazione || '')
 
 function ck(tipo, id, data, turno) { return `${tipo}__${id}__${data}__${turno}` }
+// Due turni fanno parte della stessa barra se hanno la stessa attività
+const stessoBlocco = (a, b) => !!a && !!b && (a.tipo || 'cantiere') === (b.tipo || 'cantiere')
+  && (a.cantiere_id || null) === (b.cantiere_id || null) && (a.lavorazione || '') === (b.lavorazione || '')
+
+// ── Sposta trascinando (condiviso da griglia desktop e mobile) ────────────────
+// presa = { r, a, b, off, tr, ts }: riga e slot della barra presa, punto di presa, arrivo
+function useSposta({ attivo, ambito, operatori, giorni, assMap, onEsegui }) {
+  const [presa, setPresaState] = useState(null)
+  const presaRef = useRef(null)
+  const setPresa = p => { presaRef.current = p; setPresaState(p) }
+  const slots = useMemo(() => giorni.flatMap(d => ['M', 'P'].map(turno => ({ data: d.format('YYYY-MM-DD'), turno }))), [giorni])
+  const dati = useRef({})
+  dati.current = { operatori, slots, assMap, ambito, onEsegui }
+
+  const cella = (r, s) => {
+    const { operatori: ops, slots: sls, assMap: m } = dati.current
+    return ops[r] && sls[s] ? m[ck(ops[r].tipo, ops[r].id, sls[s].data, sls[s].turno)] || null : null
+  }
+  const indici = (tipo, id, data, turno) => {
+    const { operatori: ops, slots: sls } = dati.current
+    return [ops.findIndex(o => o.tipo === tipo && String(o.id) === String(id)), sls.findIndex(x => x.data === data && x.turno === turno)]
+  }
+
+  const prendi = (op, data, turno) => {
+    const [r, s] = indici(op.tipo, op.id, data, turno)
+    const ass = cella(r, s)
+    if (!ass) return false
+    const sls = dati.current.slots
+    // "barra" = tutti i turni consecutivi uguali; "giorno" = solo quelli dello stesso giorno
+    const ok = j => stessoBlocco(cella(r, j), ass) && (dati.current.ambito === 'barra' || sls[j].data === data)
+    let a = s, b = s
+    while (a > 0 && ok(a - 1)) a--
+    while (b < sls.length - 1 && ok(b + 1)) b++
+    setPresa({ r, a, b, off: s - a, tr: r, ts: a })
+    return true
+  }
+
+  // La barra va all'arrivo; chi occupava l'arrivo prende i posti lasciati liberi (= scambio)
+  const esegui = p => {
+    const { operatori: ops, slots: sls } = dati.current
+    const len = p.b - p.a + 1
+    const k = (r, s) => `${r}:${s}`
+    const src = Array.from({ length: len }, (_, i) => [p.r, p.a + i])
+    const tgt = Array.from({ length: len }, (_, i) => [p.tr, p.ts + i])
+    const srcSet = new Set(src.map(([r, s]) => k(r, s)))
+    const tgtSet = new Set(tgt.map(([r, s]) => k(r, s)))
+    const nuovi = new Map()
+    tgt.forEach(([r, s], i) => nuovi.set(k(r, s), cella(p.r, p.a + i)))
+    const liberati = src.filter(([r, s]) => !tgtSet.has(k(r, s)))
+    const spiazzati = tgt.filter(([r, s]) => !srcSet.has(k(r, s)))
+    let scambiati = 0
+    liberati.forEach(([r, s], i) => {
+      const v = cella(...spiazzati[i])
+      if (v) scambiati++
+      nuovi.set(k(r, s), v)
+    })
+    const body = (r, s, v) => ({
+      ...(ops[r].tipo === 'artigiano' ? { artigiano_id: ops[r].id } : { utente_id: ops[r].id }),
+      data: sls[s].data, turno: sls[s].turno,
+      ...(v
+        ? { tipo: v.tipo || 'cantiere', cantiere_id: v.cantiere_id ?? null, lavorazione: v.lavorazione ?? null, note: v.note ?? null,
+            ...('ora_inizio' in v ? { ora_inizio: v.ora_inizio ?? null } : {}) }
+        : { tipo: 'cantiere', cantiere_id: null, lavorazione: null, note: null }),
+    })
+    const celle = [], indietro = []
+    nuovi.forEach((v, key) => {
+      const [r, s] = key.split(':').map(Number)
+      const prima = cella(r, s)
+      if (prima === v) return
+      celle.push(body(r, s, v))
+      indietro.push(body(r, s, prima))
+    })
+    if (!celle.length) return
+    const testo = scambiati
+      ? (p.tr !== p.r ? `Scambiato con ${ops[p.tr].nome}` : 'Turni scambiati')
+      : (p.tr !== p.r ? `Spostato a ${ops[p.tr].nome}` : 'Spostato')
+    dati.current.onEsegui(celle, indietro, testo)
+  }
+
+  useEffect(() => {
+    if (!attivo) { setPresa(null); return }
+    const sottoDito = e => document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-cella]')
+    const onMove = e => {
+      const p = presaRef.current
+      if (!p) return
+      if (e.pointerType === 'mouse' && e.buttons === 0) { setPresa(null); return }
+      const el = sottoDito(e)
+      if (!el) return
+      const [tr, sIdx] = indici(el.dataset.tipo, el.dataset.id, el.dataset.data, el.dataset.turno)
+      if (tr < 0 || sIdx < 0) return
+      const len = p.b - p.a + 1
+      const ts = Math.max(0, Math.min(dati.current.slots.length - len, sIdx - p.off))
+      if (tr !== p.tr || ts !== p.ts) setPresa({ ...p, tr, ts })
+    }
+    const onUp = e => {
+      const p = presaRef.current
+      if (!p) return
+      setPresa(null)
+      // rilasciata fuori dalla griglia = annulla
+      if (!sottoDito(e)) return
+      if (p.tr !== p.r || p.ts !== p.a) esegui(p)
+    }
+    const onCancel = () => setPresa(null)
+    const onKey = e => { if (e.key === 'Escape') setPresa(null) }
+    document.addEventListener('pointermove', onMove)
+    document.addEventListener('pointerup', onUp)
+    document.addEventListener('pointercancel', onCancel)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointermove', onMove)
+      document.removeEventListener('pointerup', onUp)
+      document.removeEventListener('pointercancel', onCancel)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [attivo]) // eslint-disable-line
+
+  // Stato di una cella durante il trascinamento: 'src' (barra presa) / 'tgt' (arrivo) / null
+  const statoCella = useCallback((op, data, turno) => {
+    if (!presa) return null
+    const [r, s] = indici(op.tipo, op.id, data, turno)
+    const len = presa.b - presa.a + 1
+    const mossa = presa.tr !== presa.r || presa.ts !== presa.a
+    if (mossa && r === presa.tr && s >= presa.ts && s < presa.ts + len) return 'tgt'
+    if (r === presa.r && s >= presa.a && s <= presa.b) return 'src'
+    return null
+  }, [presa]) // eslint-disable-line
+  const colorePresa = presa ? coloreAss(cella(presa.r, presa.a)) : null
+
+  return { attivo, presa, prendi, statoCella, colorePresa }
+}
 function parseKey(k) { const [tipo, id, data, turno] = k.split('__'); return { tipo, id: parseInt(id), data, turno } }
 
 // ── Popover ───────────────────────────────────────────────────────────────────
@@ -203,7 +336,7 @@ function useDrag({ canWrite, assMapRef, opRef, onSalvaRef, setSelKeys, setPopove
 }
 
 // ── Griglia DESKTOP ───────────────────────────────────────────────────────────
-function GrigliaDesktop({ operatori, giorni, assMap, cantieri, onSalva, canWrite, oggi, opImpegnati = new Set() }) {
+function GrigliaDesktop({ operatori, giorni, assMap, cantieri, onSalva, canWrite, oggi, opImpegnati = new Set(), sposta }) {
   const [popover, setPopover] = useState(null)
   const [selKeys, setSelKeys] = useState(new Set())
   const assMapRef  = useRef(assMap)
@@ -236,6 +369,7 @@ function GrigliaDesktop({ operatori, giorni, assMap, cantieri, onSalva, canWrite
       const isSel = selKeys.has(key)
       const isOpen = popover?.op.id===op.id && popover?.op.tipo===op.tipo && popover?.data===dataStr && popover?.turno===turno
       const isEmpty = !ass && !isSel
+      const stato = sposta.statoCella(op, dataStr, turno)   // modalità sposta: 'src' / 'tgt'
 
       // Sfondo cella vuota: appena percettibile, diverso solo per weekend e zebra
       const emptyBg = isWeekend ? '#f5f6f8' : (zebraRow ? '#fafafa' : '#fff')
@@ -245,16 +379,25 @@ function GrigliaDesktop({ operatori, giorni, assMap, cantieri, onSalva, canWrite
           className="relative p-0 select-none"
           style={{
             width: 22, minWidth: 22, height: 32,
-            background: isEmpty ? emptyBg : (isSel ? (col || '#fdba74') : col),
+            background: stato === 'tgt' ? sposta.colorePresa : isEmpty ? emptyBg : (isSel ? (col || '#fdba74') : col),
+            opacity: stato === 'src' ? 0.3 : 1,
+            outline: stato === 'tgt' ? '2px dashed #1A1A2E' : undefined, outlineOffset: -2,
+            cursor: sposta.attivo ? (ass ? 'grab' : 'default') : undefined,
             // Bordo solo a destra dell'ultimo turno del giorno (P), separatore tra giorni
             borderRight: ti === 1 ? (isOggi ? '2px solid #FF6B00' : '1px solid #e5e7eb') : '1px solid rgba(0,0,0,0.04)',
             borderBottom: '1px solid #f0f0f0',
             borderLeft: ti === 0 && isOggi ? '2px solid #FF6B00' : 'none',
             borderTop: isOggi ? '2px solid #FF6B00' : 'none',
           }}
-          onPointerDown={canWrite ? e => { e.preventDefault(); startDrag(op, dataStr, turno) } : undefined}>
+          onPointerDown={canWrite ? e => {
+            if (sposta.attivo) {
+              if (sposta.prendi(op, dataStr, turno)) { e.preventDefault(); e.target.releasePointerCapture?.(e.pointerId) }
+              return
+            }
+            e.preventDefault(); startDrag(op, dataStr, turno)
+          } : undefined}>
           {!isEmpty ? (
-            <div className="w-full h-full flex items-center justify-center cursor-pointer"
+            <div className={`w-full h-full flex items-center justify-center ${sposta.attivo ? '' : 'cursor-pointer'}`}
               title={`${labelAss(ass)}${dettaglioAss(ass) ? ' — ' + dettaglioAss(ass) : ''}`}>
               {siglaAss(ass) && (
                 <span className="text-white font-black pointer-events-none leading-none"
@@ -263,7 +406,7 @@ function GrigliaDesktop({ operatori, giorni, assMap, cantieri, onSalva, canWrite
                 </span>
               )}
             </div>
-          ) : canWrite ? (
+          ) : canWrite && !sposta.attivo ? (
             <div className="w-full h-full cursor-pointer hover:bg-orange-50/60 transition-colors"/>
           ) : null}
           {isOpen && <Popover op={op} data={dataStr} turno={turno} ass={ass} cantieri={cantieri} rangeCelle={popover.rangeCelle} cantiereIdIniziale={popover.cantiereIdIniziale} lavorazioneIniziale={popover.lavorazioneIniziale} tipoIniziale={popover.tipoIniziale} onSalva={onSalva} onChiudi={() => setPopover(null)}/>}
@@ -346,7 +489,7 @@ function GrigliaDesktop({ operatori, giorni, assMap, cantieri, onSalva, canWrite
 }
 
 // ── Griglia MOBILE ────────────────────────────────────────────────────────────
-function GrigliaMobile({ operatori, giorni, assMap, cantieri, onSalva, canWrite, oggi, modalitaAssegna, opImpegnati = new Set() }) {
+function GrigliaMobile({ operatori, giorni, assMap, cantieri, onSalva, canWrite, oggi, modalitaAssegna, opImpegnati = new Set(), sposta }) {
   const [popover, setPopover] = useState(null)
   const [selKeys, setSelKeys] = useState(new Set())
   const assMapRef  = useRef(assMap)
@@ -422,12 +565,17 @@ function GrigliaMobile({ operatori, giorni, assMap, cantieri, onSalva, canWrite,
                 data-cella="1" data-tipo={op.tipo} data-id={op.id} data-data={dataStr} data-turno="M"
                 style={{
                   flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                  background: selM ? (colM || '#fdba74') : (colM || 'transparent'),
+                  background: sposta.statoCella(op, dataStr, 'M') === 'tgt' ? sposta.colorePresa : selM ? (colM || '#fdba74') : (colM || 'transparent'),
+                  opacity: sposta.statoCella(op, dataStr, 'M') === 'src' ? 0.3 : 1,
+                  outline: sposta.statoCella(op, dataStr, 'M') === 'tgt' ? '2px dashed #1A1A2E' : undefined, outlineOffset: -2,
+                  // in modalità sposta le barre si trascinano, le celle vuote lasciano scorrere la griglia
+                  touchAction: sposta.attivo && assM ? 'none' : undefined,
                   borderRight: '1px solid rgba(0,0,0,0.06)',
                   position: 'relative',
                 }}
-                onTouchStart={canWrite && modalitaAssegna ? e => { e.stopPropagation(); e.preventDefault(); startDrag(op, dataStr, 'M') } : undefined}
-                onClick={canWrite && !modalitaAssegna ? e => { e.stopPropagation(); setPopover({ op, data: dataStr, turno: 'M' }) } : undefined}>
+                onPointerDown={canWrite && sposta.attivo ? e => { if (sposta.prendi(op, dataStr, 'M')) { e.preventDefault(); e.target.releasePointerCapture?.(e.pointerId) } } : undefined}
+                onTouchStart={canWrite && modalitaAssegna && !sposta.attivo ? e => { e.stopPropagation(); e.preventDefault(); startDrag(op, dataStr, 'M') } : undefined}
+                onClick={canWrite && !modalitaAssegna && !sposta.attivo ? e => { e.stopPropagation(); setPopover({ op, data: dataStr, turno: 'M' }) } : undefined}>
                 {siglaAss(assM)
                   ? <span className="font-black text-white leading-none pointer-events-none" style={{ fontSize: 9, textShadow: '0 1px 2px rgba(0,0,0,0.3)' }}>{siglaAss(assM)}</span>
                   : <span style={{ fontSize: 8, color: '#d1d5db', fontWeight: 600 }}>M</span>}
@@ -438,11 +586,16 @@ function GrigliaMobile({ operatori, giorni, assMap, cantieri, onSalva, canWrite,
                 data-cella="1" data-tipo={op.tipo} data-id={op.id} data-data={dataStr} data-turno="P"
                 style={{
                   flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                  background: selP ? (colP || '#fdba74') : (colP || 'transparent'),
+                  background: sposta.statoCella(op, dataStr, 'P') === 'tgt' ? sposta.colorePresa : selP ? (colP || '#fdba74') : (colP || 'transparent'),
+                  opacity: sposta.statoCella(op, dataStr, 'P') === 'src' ? 0.3 : 1,
+                  outline: sposta.statoCella(op, dataStr, 'P') === 'tgt' ? '2px dashed #1A1A2E' : undefined, outlineOffset: -2,
+                  // in modalità sposta le barre si trascinano, le celle vuote lasciano scorrere la griglia
+                  touchAction: sposta.attivo && assP ? 'none' : undefined,
                   position: 'relative',
                 }}
-                onTouchStart={canWrite && modalitaAssegna ? e => { e.stopPropagation(); e.preventDefault(); startDrag(op, dataStr, 'P') } : undefined}
-                onClick={canWrite && !modalitaAssegna ? e => { e.stopPropagation(); setPopover({ op, data: dataStr, turno: 'P' }) } : undefined}>
+                onPointerDown={canWrite && sposta.attivo ? e => { if (sposta.prendi(op, dataStr, 'P')) { e.preventDefault(); e.target.releasePointerCapture?.(e.pointerId) } } : undefined}
+                onTouchStart={canWrite && modalitaAssegna && !sposta.attivo ? e => { e.stopPropagation(); e.preventDefault(); startDrag(op, dataStr, 'P') } : undefined}
+                onClick={canWrite && !modalitaAssegna && !sposta.attivo ? e => { e.stopPropagation(); setPopover({ op, data: dataStr, turno: 'P' }) } : undefined}>
                 {siglaAss(assP)
                   ? <span className="font-black text-white leading-none pointer-events-none" style={{ fontSize: 9, textShadow: '0 1px 2px rgba(0,0,0,0.3)' }}>{siglaAss(assP)}</span>
                   : <span style={{ fontSize: 8, color: '#d1d5db', fontWeight: 600 }}>P</span>}
@@ -524,6 +677,8 @@ export default function GanttOperatoriPage() {
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 768
   const [vista, setVista] = useState(isMobile ? 'settimana' : 'mese')
   const [modalitaAssegna, setModalitaAssegna] = useState(false)
+  const [modalitaSposta, setModalitaSposta] = useState(false)
+  const [ambitoSposta, setAmbitoSposta] = useState('barra') // 'barra' = tutta la barra, 'giorno' = solo quel giorno
   const [filtroCategoria, setFiltroCategoria] = useState(null) // null = tutti
 
   const [anno, setAnno] = useState(oggi.year())
@@ -606,6 +761,25 @@ export default function GanttOperatoriPage() {
     { onSuccess: () => qc.invalidateQueries(queryKey), onError: e => toast.error(e.response?.data?.detail || 'Errore') }
   )
   const salva = body => upsertMutation.mutate(body)
+
+  // Sposta / scambia: una PUT per cella, poi un solo aggiornamento della griglia
+  const salvaCelle = async celle => {
+    try { await Promise.all(celle.map(c => api.put('/assegnazioni', c))) }
+    catch (e) { toast.error(e.response?.data?.detail || 'Errore nello spostamento'); throw e }
+    finally { qc.invalidateQueries('assegnazioni') }
+  }
+  const eseguiSposta = (celle, indietro, testo) => {
+    salvaCelle(celle).then(() => toast(t => (
+      <span className="flex items-center gap-3 text-sm">
+        <span><Move size={14} className="inline -mt-0.5 mr-1"/>{testo}</span>
+        <button className="font-bold underline whitespace-nowrap text-steelex-orange"
+          onClick={() => { toast.dismiss(t.id); salvaCelle(indietro).then(() => toast.success('Spostamento annullato'), () => {}) }}>
+          Annulla
+        </button>
+      </span>
+    ), { duration: 7000 }), () => {})
+  }
+  const sposta = useSposta({ attivo: canWrite && modalitaSposta, ambito: ambitoSposta, operatori: operatoriFiltrati, giorni, assMap, onEsegui: eseguiSposta })
 
   // Notifica push del programma settimanale a tutti gli operatori (dal Gantt)
   const pubblicaMutation = useMutation(
@@ -708,7 +882,31 @@ export default function GanttOperatoriPage() {
         </button>
       )}
 
-      {!usaMobile && canWrite && (
+      {canWrite && (
+        <div className="flex items-center gap-2 px-1 text-xs min-h-[32px]">
+          <button onClick={() => { setModalitaSposta(v => !v); setModalitaAssegna(false) }}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-semibold transition-colors flex-shrink-0
+              ${modalitaSposta ? 'bg-steelex-orange text-white border-steelex-orange' : 'bg-white text-gray-600 border-gray-200 hover:border-steelex-orange hover:text-steelex-orange'}`}
+            title="Trascina le barre per spostarle o scambiarle">
+            <Move size={13}/> {modalitaSposta ? 'Sposta attivo' : 'Sposta'}
+          </button>
+          {modalitaSposta && (
+            <div className="flex gap-0.5 bg-gray-100 rounded-full p-0.5 flex-shrink-0">
+              {[['barra', 'Tutta la barra'], ['giorno', 'Solo il giorno']].map(([k, l]) => (
+                <button key={k} onClick={() => setAmbitoSposta(k)}
+                  className={`px-2.5 py-1 rounded-full font-semibold transition-colors ${ambitoSposta === k ? 'bg-white shadow text-steelex-orange' : 'text-gray-500'}`}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          )}
+          {modalitaSposta && (
+            <span className="text-gray-400 truncate min-w-0">Trascina una barra su un altro operatore o giorno · se è occupato si scambiano</span>
+          )}
+        </div>
+      )}
+
+      {!usaMobile && canWrite && !modalitaSposta && (
         <p className="text-xs text-gray-400 px-1">
           💡 <strong>Click</strong> per assegnare · <strong>Trascina</strong> per selezionare un range (anche celle già occupate) · da cella colorata <strong>replica</strong> il cantiere
         </p>
@@ -724,9 +922,9 @@ export default function GanttOperatoriPage() {
           {usaMobile
             ? <GrigliaMobile operatori={operatoriFiltrati} giorni={giorni} assMap={assMap} cantieri={cantieri}
                 onSalva={salva} canWrite={canWrite} oggi={oggi} modalitaAssegna={modalitaAssegna}
-                opImpegnati={opImpegnati}/>
+                opImpegnati={opImpegnati} sposta={sposta}/>
             : <GrigliaDesktop operatori={operatoriFiltrati} giorni={giorni} assMap={assMap} cantieri={cantieri}
-                onSalva={salva} canWrite={canWrite} oggi={oggi} opImpegnati={opImpegnati}/>
+                onSalva={salva} canWrite={canWrite} oggi={oggi} opImpegnati={opImpegnati} sposta={sposta}/>
           }
           <Legenda cantieri={cantieri} usatiIds={usatiIds} tipiUsati={tipiUsati}/>
         </>
@@ -735,7 +933,7 @@ export default function GanttOperatoriPage() {
       {/* FAB modalità assegna — solo mobile + canWrite */}
       {usaMobile && canWrite && (
         <button
-          onClick={() => setModalitaAssegna(v => !v)}
+          onClick={() => { setModalitaAssegna(v => !v); setModalitaSposta(false) }}
           className={`fixed bottom-6 right-4 z-40 flex items-center gap-2 px-4 py-3 rounded-full shadow-lg font-semibold text-sm transition-all
             ${modalitaAssegna
               ? 'bg-steelex-orange text-white shadow-orange-200'
