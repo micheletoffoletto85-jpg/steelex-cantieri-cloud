@@ -1,6 +1,6 @@
 import os, re, tempfile, unicodedata, json as _json, logging
 logger = logging.getLogger(__name__)
-from datetime import datetime, date as date_today
+from datetime import datetime, timedelta, date as date_today
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.orm import Session
@@ -216,10 +216,19 @@ def _estrai_dati(testo: str, cantieri_nomi: list) -> dict:
     seg_out = _segmenta_giornata(testo, cantieri_nomi)
     segmenti = seg_out.get("segmenti") or [{"cantiere": None, "testo": testo}]
 
+    # I blocchi si analizzano IN PARALLELO: in sequenza una giornata su 2-3 cantieri
+    # superava i 60 s del telefono, che dava errore → l'operatore reinviava e il
+    # rapportino veniva salvato più volte (port FR 4215298).
+    testi_seg = [(s.get("testo") or "").strip() or testo for s in segmenti]
+    if len(testi_seg) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(4, len(testi_seg))) as ex:
+            campi_seg = list(ex.map(lambda t: _estrai_campi(t, cantieri_nomi), testi_seg))
+    else:
+        campi_seg = [_estrai_campi(testi_seg[0], cantieri_nomi)]
+
     elaborati = []
-    for s in segmenti:
-        s_testo = (s.get("testo") or "").strip() or testo
-        campi = _estrai_campi(s_testo, cantieri_nomi)
+    for s, s_testo, campi in zip(segmenti, testi_seg, campi_seg):
         # Verifica SOLO le ore che ha estratto la fase 2 dal testo del blocco
         campi = _verifica_ore(s_testo, campi)
         # La durata letta in fase 1 (dal titolo del blocco, es. "(8 ore e 30 minuti)")
@@ -1014,6 +1023,23 @@ async def trascrivi_audio(
     return {"testo": testo_finale, "lingua": lingua}
 
 
+MINUTI_DOPPIONE = 30
+
+
+def _invio_doppione(db: Session, op_id: int, op_nome_libero: Optional[str], testo_originale: str):
+    """Rapportino con lo stesso identico testo mandato dalla stessa persona negli ultimi
+    MINUTI_DOPPIONE minuti (e non rifiutato), oppure None."""
+    limite = datetime.utcnow() - timedelta(minutes=MINUTI_DOPPIONE)
+    q = db.query(RapportinoOperativo).filter(
+        RapportinoOperativo.operativo_id == op_id,
+        RapportinoOperativo.testo_originale == testo_originale,
+        RapportinoOperativo.creato_il >= limite,
+        RapportinoOperativo.stato != "rifiutato")
+    q = (q.filter(RapportinoOperativo.operatore_nome == op_nome_libero) if op_nome_libero
+         else q.filter(RapportinoOperativo.operatore_nome.is_(None)))
+    return q.order_by(RapportinoOperativo.id.desc()).first()
+
+
 @router.post("/invia")
 async def invia_rapportino(
     # Campi form strutturati
@@ -1137,6 +1163,15 @@ async def invia_rapportino(
         testo_originale = _pulisci_riordino(testo)
         testo_ita = testo_originale
 
+    # Doppione: lo stesso testo già arrivato da poco (il telefono è andato in timeout
+    # mentre il server lo salvava, e l'operatore ha riprovato) → si restituisce quello
+    # già salvato invece di crearne un altro con le stesse ore.
+    if testo_originale:
+        gia = _invio_doppione(db, op_id, op_nome_libero, testo_originale)
+        if gia:
+            logger.info("[invia] doppione del rapportino %s ignorato (utente=%s)", gia.id, user.id)
+            return _rap_dict(gia, db)
+
     # Estrai dati strutturati dal testo — sia che venga da audio che da testo diretto.
     # Prima questa chiamata girava solo dentro il ramo audio: i rapportini testuali
     # (la maggioranza nell'uso reale) non passavano mai dall'IA, quindi ore/cantiere/
@@ -1177,9 +1212,11 @@ async def invia_rapportino(
             }]
             for alt in altri:
                 nome_alt = alt.get("cantiere")
+                # se nessun cantiere aperto corrisponde può essere un ritocco su uno concluso
                 segmenti_cantieri.append({
                     "cantiere": nome_alt,
-                    "cantiere_id": _match_cantiere(nome_alt, cantieri_attivi),
+                    "cantiere_id": (_match_cantiere(nome_alt, cantieri_attivi)
+                                    or _match_cantiere(nome_alt, _cantieri_conclusi(db))),
                     "ore": alt.get("ore"),
                     "testo": alt.get("testo"),
                     "lavorazioni": alt.get("lavorazioni") or [],

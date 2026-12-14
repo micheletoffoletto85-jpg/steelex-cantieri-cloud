@@ -13,7 +13,9 @@ api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token')
   if (token) config.headers.Authorization = `Bearer ${token}`
   // Upload file (foto, PDF, DXF): sulla rete di cantiere 12s spesso non bastano
-  if (config.headers['Content-Type'] === 'multipart/form-data') config.timeout = 60000
+  // (mai ACCORCIARE un timeout più lungo chiesto dalla pagina: l'invio rapportino ne chiede
+  // 180s, ma questa riga lo riportava a 60s → errore sul telefono, reinvio e rapportini doppi)
+  if (config.headers['Content-Type'] === 'multipart/form-data') config.timeout = Math.max(config.timeout || 0, 60000)
   return config
 })
 
