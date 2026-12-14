@@ -1351,26 +1351,17 @@ function SpeseSection({ cantiereId, canWrite }) {
   }
   const chiudiFormSpesa = () => { setShowForm(false); setEditSpesaId(null); setPinDaImportare(null); setForm({ descrizione:'', fornitore:'', categoria:'materiali', importo:'', data:'', note:'' }) }
 
+  // Foto/PDF di bolla o fattura → spesa registrata con le righe lette una per una
+  // (il file resta allegato). Si apre subito il modulo per controllare e confermare.
   const analizzaFottura = async (file) => {
     setAnalizzando(true)
     try {
       const fd = new FormData(); fd.append('file', file)
-      const r = await api.post(`/cantieri/${cantiereId}/spese/import-foto`, fd, { headers: {'Content-Type':'multipart/form-data'}, timeout: 180000 })
+      const r = await api.post(`/cantieri/${cantiereId}/spese/da-documento`, fd, { headers: {'Content-Type':'multipart/form-data'}, timeout: 240000 })
       const d = r.data
-      setForm({
-        descrizione: d.descrizione || '',
-        fornitore: d.fornitore || '',
-        categoria: d.categoria || 'materiali',
-        importo: d.importo_totale ? String(d.importo_totale) : '',
-        data: d.data || '',
-        note: [
-          d.numero_documento ? `${d.tipo_documento || 'Doc'} n° ${d.numero_documento}` : null,
-          d.importo_netto ? `Imponibile: €${d.importo_netto} (IVA ${d.iva_perc || 22}%)` : null,
-          d.note || null,
-        ].filter(Boolean).join(' — ') || '',
-      })
-      setShowForm(true)
-      toast.success('Claude ha compilato il form — controlla e conferma!')
+      qc.invalidateQueries(['spese', cantiereId]); qc.invalidateQueries(['economia', cantiereId])
+      apriModificaSpesa(d)
+      toast.success(`Letta riga per riga: ${d.righe.length} righe — controlla e conferma`)
     } catch(e) {
       toast.error(e.response?.data?.detail || 'Errore analisi foto')
     } finally { setAnalizzando(false) }
@@ -1405,7 +1396,7 @@ function SpeseSection({ cantiereId, canWrite }) {
     } finally { setImportandoExcel(false) }
   }
 
-  const { data: spese = [], isLoading } = useQuery(['spese', cantiereId], () => api.get(`/cantieri/${cantiereId}/spese`).then(r => r.data), { staleTime: 0 })
+  const { data: spese = [], isLoading } = useQuery(['spese', cantiereId], () => api.get(`/cantieri/${cantiereId}/spese-dettaglio`).then(r => r.data), { staleTime: 0 })
   const { data: extraPin = [] } = useQuery(['extra-preventivo', cantiereId], () => api.get(`/cantieri/${cantiereId}/extra-preventivo`).then(r => r.data), { staleTime: 0 })
   const { data: preventivi = [] } = useQuery(['preventivi', cantiereId], () => api.get(`/cantieri/${cantiereId}/preventivi`).then(r => r.data), { staleTime: 60000 })
   const extraDaImportare = extraPin.filter(p => !p.importato_in_spese)
@@ -1459,7 +1450,15 @@ function SpeseSection({ cantiereId, canWrite }) {
   const salvaSpesa = async () => {
     const payload = {...form, importo: parseFloat(form.importo)||0, data: form.data||null}
     if (editSpesaId) {
-      updateSpesaMutation.mutate({id: editSpesaId, d: payload})
+      const daVerificare = spese.find(x => x.id === editSpesaId)?.da_verificare
+      updateSpesaMutation.mutate({id: editSpesaId, d: payload}, {
+        onSuccess: async () => {
+          if (daVerificare) {
+            try { await api.post(`/cantieri/${cantiereId}/spese/${editSpesaId}/verificata`, {}) } catch {}
+            qc.invalidateQueries(['spese', cantiereId])
+          }
+        },
+      })
     } else {
       try {
         await api.post(`/cantieri/${cantiereId}/spese`, payload)
@@ -1830,7 +1829,14 @@ function SpeseSection({ cantiereId, canWrite }) {
           <div className="flex items-start justify-between gap-2">
             <div className="flex-1 min-w-0">
               <p className="font-semibold text-gray-900 truncate">{s.descrizione}</p>
+              {(s.da_verificare || s.origine === 'bolla_operatore') && (
+                <div className="flex gap-1.5 flex-wrap my-0.5">
+                  {s.da_verificare && <span className="pill pill-warn">Da verificare</span>}
+                  {s.origine === 'bolla_operatore' && <span className="pill pill-info">Caricata da {s.creato_da_nome || 'operatore'}</span>}
+                </div>
+              )}
               <div className="flex gap-2 text-xs text-gray-400 flex-wrap">
+                {s.numero_documento && <span>{s.tipo_documento || 'Doc'} n° {s.numero_documento}</span>}
                 {s.fornitore && <span>{s.fornitore}</span>}
                 {s.data && <span>{fmtD(s.data)}</span>}
                 {s.note && <span className="italic">{s.note}</span>}
@@ -1839,6 +1845,9 @@ function SpeseSection({ cantiereId, canWrite }) {
             <div className="flex items-center gap-1 flex-shrink-0">
               <div className="text-right">
                 <p className="font-bold text-gray-900">{fmt(s.importo)}</p>
+                {s.imponibile != null && Math.abs(s.imponibile - s.importo) > 0.009 && (
+                  <p className="text-[11px] text-gray-400">imponibile {fmt(s.imponibile)}</p>
+                )}
                 <span className={`text-xs px-1.5 py-0.5 rounded-full ${CAT_COLORI[s.categoria]||CAT_COLORI.altro}`}>{s.categoria}</span>
               </div>
             </div>
@@ -1867,6 +1876,7 @@ function SpeseSection({ cantiereId, canWrite }) {
               </div>
             )}
           </div>
+          {s.righe?.length > 0 && <RigheDocumento spesa={s} cantiereId={cantiereId} canWrite={canWrite} />}
         </div>
       ))}
 
@@ -1904,6 +1914,85 @@ function SpeseSection({ cantiereId, canWrite }) {
 }
 
 /* ─── SAL ─── */
+/* Righe della bolla/fattura lette dalla foto: come sono stampate. Il tipo dice se
+   è materiale delle lavorazioni o attrezzatura/servizio. */
+const TIPI_RIGA = { materiale: 'Materiale', attrezzatura: 'Attrezzatura', servizio: 'Servizio', altro: 'Altro' }
+
+function RigheDocumento({ spesa, cantiereId, canWrite }) {
+  const qc = useQueryClient()
+  const [aperte, setAperte] = useState(spesa.da_verificare)
+  const [salvando, setSalvando] = useState(false)
+  const somma = spesa.righe.reduce((t, r) => t + (r.importo || 0), 0)
+  const cambiaTipo = async (riga, tipo) => {
+    setSalvando(true)
+    try {
+      await api.put(`/cantieri/${cantiereId}/spese/${spesa.id}/righe`, {
+        righe: spesa.righe.map(r => ({ ...r, tipo: r.id === riga.id ? tipo : r.tipo })),
+      })
+      qc.invalidateQueries(['spese', cantiereId])
+    } catch (e) { toast.error(e.response?.data?.detail || 'Errore') } finally { setSalvando(false) }
+  }
+  const verificata = async () => {
+    try {
+      await api.post(`/cantieri/${cantiereId}/spese/${spesa.id}/verificata`, {})
+      qc.invalidateQueries(['spese', cantiereId]); toast.success('Segnata come verificata')
+    } catch (e) { toast.error(e.response?.data?.detail || 'Errore') }
+  }
+  return (
+    <div className="border-t border-gray-100 pt-1.5">
+      <div className="flex items-center gap-2">
+        <button onClick={() => setAperte(a => !a)} className="text-xs font-semibold text-gray-600 flex items-center gap-1 min-h-[32px]">
+          {aperte ? <ChevronUp size={13} /> : <ChevronDown size={13} />} {spesa.righe.length} righe del documento
+          {somma > 0 && <span className="font-normal text-gray-400">· somma righe {fmt(somma)} (IVA escl.)</span>}
+        </button>
+        {canWrite && spesa.da_verificare && (
+          <button onClick={verificata} className="ml-auto text-xs font-semibold text-green-700 bg-green-50 hover:bg-green-100 rounded-lg px-2.5 py-1.5 flex items-center gap-1">
+            <CheckCircle2 size={13} /> Verificata
+          </button>
+        )}
+      </div>
+      {aperte && (
+        <div className="overflow-x-auto rounded-lg border border-gray-100 mt-1">
+          <table className="w-full text-xs">
+            <thead className="bg-gray-50 text-gray-500">
+              <tr>
+                <th className="px-2 py-1 text-left">Descrizione</th>
+                <th className="px-2 py-1 text-right">Q.tà</th>
+                <th className="px-2 py-1 text-right">Prezzo</th>
+                <th className="px-2 py-1 text-right">Importo</th>
+                <th className="px-2 py-1 text-left">Tipo</th>
+              </tr>
+            </thead>
+            <tbody>
+              {spesa.righe.map(r => (
+                <tr key={r.id} className="border-t border-gray-50 align-top">
+                  <td className="px-2 py-1 text-gray-900 min-w-[160px]">
+                    {r.codice && <span className="text-gray-400 mr-1">{r.codice}</span>}{r.descrizione}
+                  </td>
+                  <td className="px-2 py-1 text-right whitespace-nowrap">{r.quantita != null ? `${r.quantita.toLocaleString('it-IT')} ${r.um || ''}` : '—'}</td>
+                  <td className="px-2 py-1 text-right whitespace-nowrap">
+                    {r.prezzo_unitario != null ? fmt(r.prezzo_unitario) : <span className="text-amber-600">manca</span>}
+                    {r.sconto && <span className="block text-[10px] text-gray-400">sc. {r.sconto}</span>}
+                  </td>
+                  <td className="px-2 py-1 text-right whitespace-nowrap font-semibold">{r.importo != null ? fmt(r.importo) : '—'}</td>
+                  <td className="px-2 py-1">
+                    {canWrite ? (
+                      <select value={r.tipo} disabled={salvando} onChange={e => cambiaTipo(r, e.target.value)}
+                        className={`rounded-md border border-gray-200 text-[11px] px-1 py-0.5 ${r.tipo !== 'materiale' ? 'bg-amber-50' : 'bg-white'}`}>
+                        {Object.entries(TIPI_RIGA).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                      </select>
+                    ) : TIPI_RIGA[r.tipo]}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function SALSection({ cantiereId, canWrite, isDL = false }) {
   const qc = useQueryClient()
   const [showForm, setShowForm] = useState(false)

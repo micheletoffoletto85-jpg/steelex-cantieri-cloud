@@ -186,10 +186,35 @@ class Spesa(Base):
     note = Column(String)
     allegato_url = Column(String)          # foto o PDF allegato
     allegato_tipo = Column(String)         # "foto" o "pdf"
+    imponibile = Column(Float, nullable=True)        # netto IVA
+    origine = Column(String, nullable=True)          # manuale | foto | bolla_operatore
+    numero_documento = Column(String, nullable=True)
+    tipo_documento = Column(String, nullable=True)   # bolla | fattura | ricevuta | altro
+    da_verificare = Column(Boolean, nullable=False, default=False, server_default="false")
     creato_da = Column(Integer, ForeignKey("utenti.id"))
     creato_il = Column(DateTime(timezone=True), server_default=func.now())
 
     cantiere = relationship("Cantiere", back_populates="spese")
+
+
+class RigaSpesa(Base):
+    """Una riga di bolla/fattura letta dalla foto, così come è stampata
+    (codice, descrizione, quantità, prezzo): archivio prezzi dei materiali."""
+    __tablename__ = "righe_spesa"
+
+    id = Column(Integer, primary_key=True, index=True)
+    spesa_id = Column(Integer, ForeignKey("spese.id", ondelete="CASCADE"), nullable=False, index=True)
+    ordine = Column(Integer, nullable=False, default=0)
+    codice = Column(String, nullable=True, index=True)
+    descrizione = Column(String, nullable=False)
+    quantita = Column(Float, nullable=True)
+    um = Column(String, nullable=True)
+    prezzo_unitario = Column(Float, nullable=True)     # netto sconto, IVA esclusa
+    sconto = Column(String, nullable=True)             # come stampato, es. "30+5"
+    importo = Column(Float, nullable=True)             # IVA esclusa
+    # materiale | attrezzatura | servizio (trasporto, nolo) | altro
+    tipo = Column(String, nullable=False, default="materiale")
+    creato_il = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class FaseLavoro(Base):

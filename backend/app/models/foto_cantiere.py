@@ -37,3 +37,21 @@ class FotoCantiereEliminata(Base):
     cantiere_id = Column(Integer, ForeignKey("cantieri.id", ondelete="CASCADE"), nullable=False, index=True)
     url = Column(String, nullable=False)
     eliminata_il = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class StatoDiFatto(Base):
+    """Foto e video dello stato di fatto caricati da admin/amministrazione/capo
+    cantiere (sopralluogo): gli operatori li vedono nella scheda "Lavoro" del
+    cantiere (migrazione 0028). Stesse regole d'import locale di FotoCantiere."""
+    __tablename__ = "stato_di_fatto"
+
+    id = Column(Integer, primary_key=True, index=True)
+    cantiere_id = Column(Integer, ForeignKey("cantieri.id", ondelete="CASCADE"), nullable=False, index=True)
+    url = Column(String, nullable=False)
+    chiave = Column(String)                      # chiave R2 per poterlo cancellare
+    tipo = Column(String(10), nullable=False, default="foto")   # foto | video
+    nota = Column(Text)
+    autore_id = Column(Integer, ForeignKey("utenti.id"))
+    creato_il = Column(DateTime(timezone=True), server_default=func.now())
+
+    autore = relationship("Utente")
