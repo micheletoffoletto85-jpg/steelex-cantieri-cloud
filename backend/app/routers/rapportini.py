@@ -2234,9 +2234,37 @@ def elimina_rapportino(
     r = db.query(RapportinoOperativo).filter(RapportinoOperativo.id == rapportino_id).first()
     if not r:
         raise HTTPException(404, "Rapportino non trovato")
+    _togli_tracce_ore(db, r)
     db.delete(r)
     db.commit()
     return {"ok": True}
+
+
+def _togli_tracce_ore(db: Session, r: RapportinoOperativo) -> None:
+    """Prima di eliminare un rapportino: via le sue ore dal registro personale e dai costi
+    del cantiere (lavoro, viaggio, colleghi) e la sua nota diario, se è solo sua e senza
+    foto. Prima restavano: un rapportino doppio eliminato contava ancora le ore."""
+    oe_id, ol_id, diario_id = r.ore_extra_id, r.ore_lavorate_id, r.diario_id
+    r.ore_extra_id = r.ore_lavorate_id = r.diario_id = None
+    db.flush()
+    for ol in db.query(OreLavorate).filter((OreLavorate.rapportino_id == r.id) | (OreLavorate.id == (ol_id or 0))).all():
+        db.delete(ol)
+    if oe_id:
+        db.query(OreExtra).filter(OreExtra.id == oe_id).delete(synchronize_session=False)
+    if diario_id:
+        altri = db.query(RapportinoOperativo).filter(RapportinoOperativo.diario_id == diario_id).count()
+        d = db.query(DiarioGiornaliero).filter(DiarioGiornaliero.id == diario_id).first()
+        if not altri:
+            # diario solo di questo rapportino: le sue righe ore (colleghi, viaggio) se ne vanno con lui
+            ref = {x for (x,) in db.query(RapportinoOperativo.ore_extra_id)
+                   .filter(RapportinoOperativo.ore_extra_id.isnot(None)).all()}
+            for oe in db.query(OreExtra).filter(OreExtra.diario_id == diario_id).all():
+                if oe.id not in ref:
+                    db.delete(oe)
+            db.flush()
+            if d is not None and not (d.foto_urls or []):
+                db.delete(d)
+    db.flush()
 
 
 @router.get("")
