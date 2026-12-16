@@ -124,3 +124,31 @@ def test_multi_cantiere_non_si_valida_senza_dividere(db):
     assert e.value.status_code == 409 and r.stato == "inviato"
     out = R.valida_rapportino(r.id, R.ValidaBody(ignora_divisione=True), db=db, user=admin)
     assert out["stato"] == "validato"
+
+
+def test_eliminare_un_rapportino_toglie_le_sue_ore(db):
+    """Rapportino doppio eliminato: le sue ore non devono restare nel registro personale
+    né nei costi del cantiere (port FR)."""
+    from app.models.diario import DiarioGiornaliero, OreExtra
+    from app.models.ore_lavorate import OreLavorate
+    admin = _setup(db)
+    buono = _rapportino(db, cantiere_id=2, fuori_cantiere=False)
+    doppio = _rapportino(db, cantiere_id=2, fuori_cantiere=False)
+    for r in (buono, doppio):
+        R._esegui_validazione(db, r, 2, admin)
+    db.commit()
+    assert db.query(OreLavorate).count() == 2
+    R.elimina_rapportino(doppio.id, db=db, user=admin)
+    assert db.query(OreLavorate).count() == 1
+    assert {o.diario_id for o in db.query(OreExtra).all()} == {buono.diario_id}
+    assert db.query(DiarioGiornaliero).count() == 1
+
+
+def test_eliminare_rapportino_fuori_cantiere_toglie_le_ore(db):
+    from app.models.ore_lavorate import OreLavorate
+    admin = _setup(db)
+    r = _rapportino(db, cantiere_id=None, fuori_cantiere=True)
+    R.valida_rapportino(r.id, R.ValidaBody(fuori_cantiere=True), db=db, user=admin)
+    assert db.query(OreLavorate).count() == 1
+    R.elimina_rapportino(r.id, db=db, user=admin)
+    assert db.query(OreLavorate).count() == 0
