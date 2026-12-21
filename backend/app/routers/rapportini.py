@@ -242,6 +242,13 @@ def _estrai_dati(testo: str, cantieri_nomi: list) -> dict:
                  "riassunto": c.get("riassunto")}
                 for s, c in elaborati[1:]
             ]}
+    # Giornata su un solo cantiere raccontata solo con fasce orarie: la somma la fa il codice
+    # (port FR: l'IA sbagliava le somme, Marco 21/12 "7-12, 13-16 + 1,5 ore tragitto" = 7,5)
+    if not dati["altri_cantieri"]:
+        calcolate = _ore_da_intervalli(testo)
+        if calcolate is not None and calcolate != dati.get("ore"):
+            logger.info("[ore_intervalli] ore %s→%s (somma fasce orarie)", dati.get("ore"), calcolate)
+            dati["ore"] = calcolate
     # Giornata su un solo blocco senza ore ma il racconto dice "9 ore ..." una volta sola
     if not dati["altri_cantieri"] and dati.get("ore") is None:
         detta = _durata_ore_detta(testo)
@@ -315,6 +322,77 @@ REGOLE_RIORDINO = (
     "- Nomi di cantieri, clienti e persone esattamente come detti\n"
     "- Rispondi SOLO con il testo, senza titoli né intestazioni (niente \"Testo riordinato:\")\n"
 )
+
+
+# ── Ore da intervalli orari, calcolate in Python ──────────────────────────────
+# L'IA sbagliava le somme di più fasce ("dalle 7:00 alle 12:00 dalle 13:00 alle 17:30"
+# = 5 + 4.5 = 9.5, letto una volta 8.5 e una volta 9.5). Quando il racconto dà SOLO
+# intervalli inizio–fine (nessuna durata scritta, nessuna pausa da togliere) la somma
+# la fa il codice, che non sbaglia. Tollera i refusi tipici ("dalle1300: allelle 17:30").
+_ORARIO = r"(\d{3,4}|\d{1,2}(?:[:.,]\d{2})?)"
+_INTERVALLO = re.compile(
+    r"\bdal+e\s*" + _ORARIO + r"[\s:,.]*\b(?:al+\w*|a|fino\s+al+\w*)\s*" + _ORARIO + r"(?![\d])"
+    r"|(?<![\d:.,])(\d{1,2}[:.]\d{2})\s*[-–—]\s*(\d{1,2}[:.]\d{2})(?![\d])",
+    re.IGNORECASE,
+)
+# Durate scritte ("8 ore", "nove ore", "un'ora", "mezza giornata") o pause: lì decide l'IA
+_DURATA_SCRITTA = re.compile(
+    r"\b(\d+(?:[.,]\d+)?|un|una|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici)\s*'?\s*or[ae]\b"
+    r"|\bun'ora\b|mezza\s+giornata|giornata\s+intera|\bpaus[ae]\b|\bpranzo\b|\btotale\b|\bin\s+tutto\b",
+    re.IGNORECASE,
+)
+
+
+# Durate di VIAGGIO ("+ 1,5 ore tragitto ritorno", "mezz'ora di viaggio", "ritorno 1 ora"):
+# non sono ore di lavoro, quindi non devono impedire la somma delle fasce. Marco 21/12:
+# "dalle 7:00 alle 12:00 dalle 13:00 alle 16:00 + 1,5 ore tragitto ritorno" → la somma
+# la faceva l'IA (per colpa di "1,5 ore") e dava 7,5 invece di 8.
+_PAROLE_VIAGGIO = r"(?:tragitt\w*|viagg\w*|ritorn\w*|andat\w*|rientr\w*|trasfert\w*|strada|spostament\w*)"
+_DURATA_BREVE = (r"(?:(?:\d+(?:[.,]\d+)?|un|una|due|tre|quattro|cinque)\s*'?\s*or[ae]|un'ora|mezz'?\s*ora"
+                 r"|(?:un|tre)\s+quart[oi]\s+d'\s*ora|\d+\s*min(?:uti)?)"
+                 r"(?:\s+e\s+(?:mezz[ao]|un\s+quarto|tre\s+quarti|\d+\s*min(?:uti)?))?")
+_VIAGGIO_CON_DURATA = re.compile(
+    r"\b" + _DURATA_BREVE + r"\s+(?:di\s+|del\s+|per\s+(?:il\s+|la\s+)?)?" + _PAROLE_VIAGGIO
+    + r"|\b" + _PAROLE_VIAGGIO + r"(?:\s+" + _PAROLE_VIAGGIO + r")?\s*(?:di\s+)?[:=]?\s*" + _DURATA_BREVE,
+    re.IGNORECASE,
+)
+
+
+def _orario_in_ore(t: str) -> Optional[float]:
+    t = t.strip()
+    if re.fullmatch(r"\d{3,4}", t):            # "1300" / "730"
+        h, m = int(t[:-2]), int(t[-2:])
+    else:
+        parti = re.split(r"[:.,]", t)
+        h, m = int(parti[0]), int(parti[1]) if len(parti) > 1 else 0
+    if not (0 <= h <= 24 and 0 <= m < 60):
+        return None
+    return h + m / 60
+
+
+def _ore_da_intervalli(testo: str) -> Optional[float]:
+    """Somma degli intervalli inizio–fine del racconto, o None se non applicabile
+    (nessun intervallo, durate/pause scritte, orari non plausibili)."""
+    if not testo:
+        return None
+    testo = _VIAGGIO_CON_DURATA.sub(" ", testo)      # il viaggio non è lavoro: non blocca la somma
+    if _DURATA_SCRITTA.search(testo):
+        return None
+    totale, trovati = 0.0, 0
+    # ogni "dalle …" deve essere un intervallo completo: "dalle 17:00 + 0,5 ore" (fine non
+    # detta) o un "dalle" scritto in modo strano → la somma sarebbe parziale, decide l'IA
+    if len(re.findall(r"\bdal+e\s*\d", testo, re.IGNORECASE)) > sum(1 for m in _INTERVALLO.finditer(testo) if m.group(1)):
+        return None
+    for m in _INTERVALLO.finditer(testo):
+        a, b = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        ia, ib = _orario_in_ore(a), _orario_in_ore(b)
+        if ia is None or ib is None or not (0 < ib - ia <= 14):
+            return None
+        totale += ib - ia
+        trovati += 1
+    if not trovati or totale > 16:
+        return None
+    return round(totale * 4) / 4   # al quarto d'ora
 
 
 # ── Totale di giornata scritto esplicitamente, letto in Python ───────────────

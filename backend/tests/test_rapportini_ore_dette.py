@@ -37,3 +37,27 @@ def test_durata_riconosciuta(testo, ore):
 ])
 def test_nessuna_durata_di_lavoro(testo):
     assert _durata_ore_detta(testo) is None
+
+
+# Fasce orarie sommate dal codice (port FR): il viaggio detto a parte non blocca la somma
+@pytest.mark.parametrize("testo,ore", [
+    ("Cantiere Steelex S.R.L.: dalle 7:00 alle 12:00 dalle 13:00 alle 16:00+ 1,5 ore tragitto ritorno, "
+     "applicazione pannelli cappotto esterno", 8),
+    ("dalle 7:30 alle 12 e dalle 13 alle 17, mezz'ora di viaggio", 8.5),
+    ("Dalle 9:30 a 12:00 showroom, poi dalle 13:00 alle 16:30 showroom.", 6),
+    ("dalle 7:15 alle 12:00 dalle 13:00 alle 16:45, un quarto d'ora di viaggio", 8.5),
+    ("dalle 7 alle 12 dalle 13 alle 17, 45 minuti di ritorno", 9),
+])
+def test_fasce_con_viaggio_sommate_dal_codice(testo, ore):
+    from app.routers.rapportini import _ore_da_intervalli
+    assert _ore_da_intervalli(testo) == ore
+
+
+@pytest.mark.parametrize("testo", [
+    "dalle 7 alle 17, 8 ore di lavoro",
+    "dalle 7 alle 17 con un'ora di pausa",
+    "dalle 7:30 alle 12:00 e dalle 17:00 +0,5 ore tragitto",
+])
+def test_fasce_con_durate_di_lavoro_restano_all_ia(testo):
+    from app.routers.rapportini import _ore_da_intervalli
+    assert _ore_da_intervalli(testo) is None
