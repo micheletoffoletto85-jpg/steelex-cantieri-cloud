@@ -155,3 +155,18 @@ def test_viaggio_casa():
     assert R._viaggio_casa("Andata un'ora e ritorno mezz'ora") == 1.5
     assert R._viaggio_casa("Viaggio di 2 ore per le porte da Tecnomat.") is None
     assert R._viaggio_casa("Rientro a casa 1 ora e 15 minuti") == 1.25
+
+
+def test_blocco_ritorno_senza_luogo_non_e_altro_cantiere():
+    """"Un'ora di ritorno e carico sedie per uffici" staccato dall'IA con cantiere vuoto:
+    non è un secondo cantiere, e l'ora di ritorno non diventa lavoro. (port FR 30220db)"""
+    from app.routers.rapportini import e_blocco_viaggio, _togli_viaggi_stesso_cantiere
+    blocco = {"cantiere": None, "cantiere_id": None, "ore": 1,
+              "testo": "Un'ora di ritorno e carico sedie per uffici.", "lavorazioni": ["Carico sedie per uffici"]}
+    assert e_blocco_viaggio(blocco)
+    assert e_blocco_viaggio({"cantiere": "Viaggio di ritorno", "ore": 1})
+    assert not e_blocco_viaggio({"cantiere": "Magazzino", "ore": 1})
+    dati = {"ore": 6.5, "altri_cantieri": [blocco], "lavorazioni": []}
+    assert _togli_viaggi_stesso_cantiere(dati, 60) == []
+    assert dati["ore"] == 6.5 and dati["ore_viaggio"] == 1.0
+    assert "Carico sedie per uffici" in dati["lavorazioni"]

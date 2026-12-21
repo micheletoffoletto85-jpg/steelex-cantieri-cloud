@@ -233,10 +233,17 @@ function MandaFotoCantiere({ r, cantieri = [], conclusi = [] }) {
 // Blocchi "trasferta / viaggio / acquisti" senza un cantiere loro: sono parte della
 // giornata sul cantiere del rapportino (es. andare a prendere le porte), non un altro
 // cantiere da dividere. Stessa regola del backend (e_blocco_viaggio).
+// Anche un blocco senza nessun luogo ("un'ora di ritorno e carico sedie"): non dice un altro posto.
 const LUOGHI_VIAGGIO = new Set(['trasferta', 'viaggio', 'spostamento', 'acquisti', 'acquisto', 'spesa',
-  'rifornimento', 'approvvigionamento'])
-const normLuogo = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\w\s]/g, ' ').trim()
-const eBloccoViaggio = (r, s) => !!r.cantiere_id && !s.cantiere_id && LUOGHI_VIAGGIO.has(normLuogo(s.cantiere))
+  'rifornimento', 'approvvigionamento', 'ritorno', 'rientro', 'tragitto', 'andata',
+  'viaggio di ritorno', 'ritorno a casa', 'rientro a casa', 'carico', 'carico materiale'])
+const normLuogo = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim()
+const PAROLE_VIAGGIO = new Set([...[...LUOGHI_VIAGGIO].flatMap(n => n.split(' ')), 'di', 'a', 'da', 'e', 'il', 'la', 'per', 'cantiere'])
+const eBloccoViaggio = (r, s) => {
+  if (!r.cantiere_id || s.cantiere_id) return false
+  const n = normLuogo(s.cantiere)
+  return !n || LUOGHI_VIAGGIO.has(n) || n.split(' ').every(p => PAROLE_VIAGGIO.has(p))
+}
 
 function RapportinoCard({ r, isAdmin, onValida, onElimina, onAssegna, onModifica, onDividi, onRianalizza, onMaterialeSpesa, cantieri = [] }) {
   const [aperto, setAperto] = useState(false)

@@ -566,14 +566,23 @@ def _normalizza_nome(s: Optional[str]) -> str:
 
 # Blocchi che l'IA separa come "luogo" ma sono solo spostamenti/acquisti per il cantiere
 _LUOGHI_VIAGGIO = {"trasferta", "viaggio", "spostamento", "acquisti", "acquisto", "spesa",
-                   "rifornimento", "approvvigionamento"}
+                   "rifornimento", "approvvigionamento", "ritorno", "rientro", "tragitto", "andata",
+                   "viaggio di ritorno", "ritorno a casa", "rientro a casa", "carico", "carico materiale"}
+_PAROLE_LUOGO_VIAGGIO = {p for n in _LUOGHI_VIAGGIO for p in n.split()} | {"di", "a", "da", "e", "il", "la", "per"}
 
 
 def e_blocco_viaggio(seg: dict) -> bool:
-    """Blocco di viaggio/acquisto senza un cantiere proprio."""
+    """Blocco di viaggio/acquisto senza un cantiere proprio. Anche un blocco senza nessun
+    luogo ("un'ora di ritorno e carico sedie" staccato dall'IA con cantiere vuoto): non
+    dice un altro posto, quindi resta nella giornata sul cantiere."""
     if not seg or seg.get("cantiere_id"):
         return False
-    return _normalizza_nome(seg.get("cantiere")) in _LUOGHI_VIAGGIO
+    if not (seg.get("cantiere") or "").strip():
+        return True
+    nome = _normalizza_nome(seg.get("cantiere"))
+    # "viaggio di ritorno", "ritorno a casa", "carico materiale": solo parole di viaggio
+    parole = set(nome.split())
+    return nome in _LUOGHI_VIAGGIO or bool(parole) and parole <= _PAROLE_LUOGO_VIAGGIO
 
 
 _FRASE_CASA = re.compile(r"\b(ritorn\w*|rientr\w*|andata|tornat\w*|torna\w*|a casa|da casa)\b", re.IGNORECASE)
@@ -621,9 +630,13 @@ def _togli_viaggi_stesso_cantiere(dati: dict, cantiere_id) -> list:
     altri = []
     for alt in (dati.get("altri_cantieri") or []):
         if cantiere_id is not None and e_blocco_viaggio(alt):
-            if alt.get("ore"):
-                dati["ore"] = (dati.get("ore") or 0) + alt["ore"]
             casa = _viaggio_casa(alt.get("testo"))
+            # le ore del blocco che sono il viaggio verso casa non sono lavoro ("un'ora di
+            # ritorno": ore 1 → 0 di lavoro); se le ore vengono già dalla somma delle fasce
+            # orarie dette, il blocco è già dentro e non si somma nulla
+            lavoro = (alt.get("ore") or 0) - (casa or 0)
+            if lavoro > 0 and not dati.get("ore_da_orari"):
+                dati["ore"] = (dati.get("ore") or 0) + lavoro
             if casa and not dati.get("ore_viaggio"):
                 dati["ore_viaggio"] = casa
             for l in alt.get("lavorazioni") or []:
